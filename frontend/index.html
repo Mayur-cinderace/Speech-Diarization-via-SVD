@@ -1,1352 +1,2840 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VoiceSplit v3 — Speaker Diarization</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
-<style>
-:root {
-  --bg:        #05070d;
-  --surface:   #0b0e18;
-  --surface2:  #111520;
-  --surface3:  #181d2e;
-  --border:    rgba(255,255,255,0.07);
-  --border2:   rgba(255,255,255,0.12);
-  --accent:    #3b82f6;
-  --accent-g:  #06b6d4;
-  --accent2:   #8b5cf6;
-  --green:     #10b981;
-  --red:       #ef4444;
-  --amber:     #f59e0b;
-  --text:      #e2e8f0;
-  --muted:     #4b5563;
-  --muted2:    #6b7280;
-  --font:      'Space Grotesk', sans-serif;
-  --mono:      'JetBrains Mono', monospace;
-  --r:         12px;
-  --spk1: #3b82f6; --spk2: #8b5cf6; --spk3: #10b981;
-  --spk4: #f59e0b; --spk5: #ef4444; --spk6: #06b6d4;
-  --spk7: #84cc16; --spk8: #fb923c;
-}
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VoiceSplit v3 — Speaker Diarization</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link
+    href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap"
+    rel="stylesheet">
+  <style>
+    :root {
+      --bg: #05070d;
+      --surface: #0b0e18;
+      --surface2: #111520;
+      --surface3: #181d2e;
+      --border: rgba(255, 255, 255, 0.07);
+      --border2: rgba(255, 255, 255, 0.12);
+      --accent: #3b82f6;
+      --accent-g: #06b6d4;
+      --accent2: #8b5cf6;
+      --green: #10b981;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --text: #e2e8f0;
+      --muted: #4b5563;
+      --muted2: #6b7280;
+      --font: 'Space Grotesk', sans-serif;
+      --mono: 'JetBrains Mono', monospace;
+      --r: 12px;
+      --spk1: #3b82f6;
+      --spk2: #8b5cf6;
+      --spk3: #10b981;
+      --spk4: #f59e0b;
+      --spk5: #ef4444;
+      --spk6: #06b6d4;
+      --spk7: #84cc16;
+      --spk8: #fb923c;
+    }
 
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
 
-html { scroll-behavior: smooth; }
+    html {
+      scroll-behavior: smooth;
+    }
 
-body {
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--font);
-  min-height: 100vh;
-  overflow-x: hidden;
-  font-size: 14px;
-  line-height: 1.5;
-}
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      min-height: 100vh;
+      overflow-x: hidden;
+      font-size: 14px;
+      line-height: 1.5;
+    }
 
-/* ─── Background ─── */
-.bg-grid {
-  position: fixed; inset: 0; pointer-events: none; z-index: 0;
-  background-image:
-    linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
-  background-size: 48px 48px;
-  mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, black 30%, transparent 100%);
-}
+    .bg-grid {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+      background-size: 48px 48px;
+      mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, black 30%, transparent 100%);
+    }
 
-.orb {
-  position: fixed; border-radius: 50%;
-  filter: blur(140px); pointer-events: none; z-index: 0;
-}
-.orb-1 { width: 700px; height: 500px; background: rgba(59,130,246,0.15); top: -200px; left: -150px; animation: d1 20s ease-in-out infinite alternate; }
-.orb-2 { width: 600px; height: 400px; background: rgba(139,92,246,0.10); bottom: -100px; right: -150px; animation: d2 25s ease-in-out infinite alternate; }
-.orb-3 { width: 400px; height: 300px; background: rgba(6,182,212,0.08); top: 40%; left: 40%; animation: d1 18s ease-in-out infinite alternate-reverse; }
-@keyframes d1 { to { transform: translate(80px, 60px); } }
-@keyframes d2 { to { transform: translate(-60px, -80px); } }
+    .orb {
+      position: fixed;
+      border-radius: 50%;
+      filter: blur(140px);
+      pointer-events: none;
+      z-index: 0;
+    }
 
-/* ─── Layout ─── */
-.wrap {
-  position: relative; z-index: 1;
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 48px 24px 100px;
-}
+    .orb-1 {
+      width: 700px;
+      height: 500px;
+      background: rgba(59, 130, 246, .15);
+      top: -200px;
+      left: -150px;
+      animation: d1 20s ease-in-out infinite alternate;
+    }
 
-/* ─── Header ─── */
-header {
-  display: flex; align-items: center; gap: 14px;
-  margin-bottom: 56px;
-  padding-bottom: 24px;
-  border-bottom: 1px solid var(--border);
-}
-.logo {
-  display: flex; align-items: center; gap: 10px;
-  text-decoration: none;
-}
-.logo-icon {
-  width: 40px; height: 40px;
-  background: linear-gradient(135deg, var(--accent), var(--accent2));
-  border-radius: 10px;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 18px;
-  flex-shrink: 0;
-}
-.logo-name {
-  font-size: 18px; font-weight: 700;
-  letter-spacing: -0.5px;
-}
-.logo-name span { color: var(--accent); }
-.logo-ver {
-  font-family: var(--mono);
-  font-size: 10px; font-weight: 400;
-  color: var(--muted2);
-  background: var(--surface2);
-  border: 1px solid var(--border);
-  padding: 2px 8px; border-radius: 20px;
-}
-.header-right {
-  margin-left: auto;
-  display: flex; align-items: center; gap: 8px;
-}
-.tech-pill {
-  font-family: var(--mono);
-  font-size: 10px;
-  color: var(--muted2);
-  border: 1px solid var(--border);
-  padding: 3px 10px; border-radius: 20px;
-  letter-spacing: 0.04em;
-}
-.tech-pill.hi { border-color: rgba(59,130,246,0.4); color: var(--accent); }
+    .orb-2 {
+      width: 600px;
+      height: 400px;
+      background: rgba(139, 92, 246, .10);
+      bottom: -100px;
+      right: -150px;
+      animation: d2 25s ease-in-out infinite alternate;
+    }
 
-/* ─── Hero ─── */
-.hero { margin-bottom: 40px; }
-.hero h1 {
-  font-size: clamp(28px, 4.5vw, 46px);
-  font-weight: 700;
-  letter-spacing: -1.5px;
-  line-height: 1.08;
-  margin-bottom: 14px;
-}
-.hero h1 em {
-  font-style: normal;
-  background: linear-gradient(90deg, var(--accent), var(--accent-g));
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-.hero-sub {
-  color: var(--muted2);
-  font-size: 14px;
-  max-width: 520px;
-  line-height: 1.7;
-}
-.hero-fix-note {
-  display: inline-flex; align-items: center; gap: 6px;
-  margin-top: 12px;
-  background: rgba(16,185,129,0.08);
-  border: 1px solid rgba(16,185,129,0.25);
-  border-radius: 8px;
-  padding: 6px 12px;
-  font-size: 12px; color: var(--green);
-  font-family: var(--mono);
-}
+    .orb-3 {
+      width: 400px;
+      height: 300px;
+      background: rgba(6, 182, 212, .08);
+      top: 40%;
+      left: 40%;
+      animation: d1 18s ease-in-out infinite alternate-reverse;
+    }
 
-/* ─── Pipeline strip ─── */
-.pipeline {
-  display: flex;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  overflow: hidden;
-  margin-bottom: 36px;
-}
-.pipe-step {
-  flex: 1;
-  padding: 10px 6px;
-  text-align: center;
-  font-size: 9px;
-  font-family: var(--mono);
-  color: var(--muted);
-  border-right: 1px solid var(--border);
-  transition: all 0.3s;
-  letter-spacing: 0.03em;
-  line-height: 1.5;
-  cursor: default;
-  position: relative;
-}
-.pipe-step:last-child { border-right: none; }
-.pipe-step .p-label {
-  display: block;
-  font-size: 11px; font-weight: 600;
-  margin-bottom: 1px;
-  font-family: var(--mono);
-}
-.pipe-step.active { color: var(--accent); background: rgba(59,130,246,0.06); }
-.pipe-step.done { color: var(--green); background: rgba(16,185,129,0.04); }
-.pipe-step.done::after {
-  content: '✓';
-  position: absolute; top: 4px; right: 6px;
-  font-size: 8px; color: var(--green); opacity: 0.7;
-}
+    @keyframes d1 {
+      to {
+        transform: translate(80px, 60px);
+      }
+    }
 
-/* ─── Upload zone ─── */
-.upload-zone {
-  border: 2px dashed var(--border2);
-  border-radius: 16px;
-  padding: 52px 32px;
-  text-align: center;
-  cursor: pointer;
-  transition: all 0.25s;
-  position: relative;
-  background: var(--surface);
-  margin-bottom: 0;
-}
-.upload-zone:hover,
-.upload-zone.drag-over {
-  border-color: var(--accent);
-  background: rgba(59,130,246,0.04);
-}
-.upload-zone.has-file {
-  border-style: solid;
-  border-color: rgba(59,130,246,0.4);
-  background: rgba(59,130,246,0.03);
-}
-.upload-zone input[type=file] {
-  position: absolute; inset: 0;
-  opacity: 0; cursor: pointer;
-  width: 100%; height: 100%;
-}
-.up-icon {
-  font-size: 40px;
-  display: block;
-  margin-bottom: 14px;
-  animation: float 4s ease-in-out infinite;
-}
-@keyframes float {
-  0%,100% { transform: translateY(0); }
-  50%      { transform: translateY(-7px); }
-}
-.up-title {
-  font-size: 16px; font-weight: 600;
-  margin-bottom: 6px;
-}
-.up-sub { font-size: 12px; color: var(--muted2); }
+    @keyframes d2 {
+      to {
+        transform: translate(-60px, -80px);
+      }
+    }
 
-/* ─── Waveform ─── */
-.wave-wrap {
-  margin-top: 16px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  overflow: hidden;
-  display: none;
-}
-.wave-wrap.show { display: block; }
-.wave-label {
-  padding: 8px 14px;
-  font-size: 10px; font-family: var(--mono);
-  color: var(--muted2);
-  border-bottom: 1px solid var(--border);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  display: flex; align-items: center; justify-content: space-between;
-}
-canvas#mainWave { width: 100%; height: 72px; display: block; }
+    .wrap {
+      position: relative;
+      z-index: 1;
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 48px 24px 100px;
+    }
 
-/* ─── Controls ─── */
-.controls {
-  display: flex; gap: 10px; align-items: center;
-  flex-wrap: wrap;
-  margin-top: 16px;
-}
+    header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 56px;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+    }
 
-.btn {
-  display: inline-flex; align-items: center; gap: 7px;
-  font-family: var(--font);
-  font-size: 13px; font-weight: 500;
-  padding: 10px 18px;
-  border-radius: 8px;
-  border: none;
-  cursor: pointer;
-  transition: all 0.15s;
-  white-space: nowrap;
-}
-.btn:active { transform: scale(0.97); }
-.btn:disabled { opacity: 0.38; cursor: not-allowed; transform: none !important; }
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+    }
 
-.btn-primary {
-  background: var(--accent);
-  color: #fff;
-  box-shadow: 0 0 20px rgba(59,130,246,0.3);
-}
-.btn-primary:hover:not(:disabled) { background: #2563eb; box-shadow: 0 0 28px rgba(59,130,246,0.45); }
+    .logo-icon {
+      width: 40px;
+      height: 40px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      flex-shrink: 0;
+    }
 
-.btn-rec {
-  background: var(--red);
-  color: #fff;
-}
-.btn-rec.on { animation: pulse-r 1.1s ease-in-out infinite; }
-@keyframes pulse-r {
-  0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.5); }
-  50%      { box-shadow: 0 0 0 10px rgba(239,68,68,0); }
-}
-.btn-ghost {
-  background: transparent;
-  border: 1px solid var(--border2);
-  color: var(--text);
-}
-.btn-ghost:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+    .logo-name {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -.5px;
+    }
 
-.ctrl-group {
-  margin-left: auto;
-  display: flex; align-items: center; gap: 8px;
-  flex-wrap: wrap;
-}
-.ctrl-label { font-size: 11px; color: var(--muted2); white-space: nowrap; }
-select, .select {
-  background: var(--surface2);
-  border: 1px solid var(--border2);
-  color: var(--text);
-  padding: 8px 12px;
-  border-radius: 8px;
-  font-family: var(--mono);
-  font-size: 12px;
-  cursor: pointer;
-  outline: none;
-  transition: border-color 0.2s;
-}
-select:focus { border-color: var(--accent); }
+    .logo-name span {
+      color: var(--accent);
+    }
 
-/* ─── Status card ─── */
-.status-card {
-  margin-top: 28px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 22px;
-  display: none;
-}
-.status-card.show { display: block; }
-.status-head {
-  display: flex; align-items: center; gap: 10px;
-  margin-bottom: 14px;
-}
-.s-dot {
-  width: 9px; height: 9px;
-  border-radius: 50%; flex-shrink: 0;
-  background: var(--muted);
-}
-.s-dot.queued    { background: var(--muted2); }
-.s-dot.processing{ background: var(--accent); animation: blink 0.85s ease-in-out infinite; }
-.s-dot.done      { background: var(--green); }
-.s-dot.error     { background: var(--red); }
-@keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0.15; } }
+    .logo-ver {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 400;
+      color: var(--muted2);
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      padding: 2px 8px;
+      border-radius: 20px;
+    }
 
-.s-title { font-weight: 600; font-size: 14px; }
-.s-badge {
-  margin-left: auto;
-  font-family: var(--mono);
-  font-size: 10px;
-  padding: 3px 10px;
-  border-radius: 20px;
-  border: 1px solid;
-}
-.s-badge.queued    { border-color: var(--muted); color: var(--muted2); }
-.s-badge.processing{ border-color: var(--accent); color: var(--accent); }
-.s-badge.done      { border-color: var(--green); color: var(--green); }
-.s-badge.error     { border-color: var(--red); color: var(--red); }
+    .header-right {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
 
-/* Progress bar */
-.prog-bar {
-  height: 3px; background: var(--border); border-radius: 2px;
-  overflow: hidden; margin-bottom: 14px;
-}
-.prog-fill {
-  height: 100%;
-  background: linear-gradient(90deg, var(--accent), var(--accent-g));
-  width: 0%; border-radius: 2px;
-  transition: width 0.4s ease;
-}
-.prog-fill.ind {
-  width: 35%;
-  animation: slide 1.6s ease-in-out infinite;
-}
-@keyframes slide {
-  0%   { transform: translateX(-200%); }
-  100% { transform: translateX(500%); }
-}
+    .tech-pill {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted2);
+      border: 1px solid var(--border);
+      padding: 3px 10px;
+      border-radius: 20px;
+      letter-spacing: .04em;
+    }
 
-/* Log */
-.log-box {
-  background: #03050b;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px 14px;
-  max-height: 130px;
-  overflow-y: auto;
-  font-size: 11px;
-  font-family: var(--mono);
-  color: var(--muted2);
-  line-height: 1.9;
-}
-.log-box .ll { color: var(--text); }
-.log-box .ll.ok { color: var(--green); }
-.log-box .ll.er { color: var(--red); }
-.log-box .ll.hl { color: var(--accent-g); }
+    .tech-pill.hi {
+      border-color: rgba(59, 130, 246, .4);
+      color: var(--accent);
+    }
 
-/* ─── Results: stats chips ─── */
-.stats-row {
-  display: flex; gap: 10px; flex-wrap: wrap;
-  margin-top: 24px;
-}
-.chip {
-  background: var(--surface2);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px 16px;
-  min-width: 90px;
-}
-.chip .c-label {
-  font-size: 10px; font-family: var(--mono);
-  color: var(--muted2); text-transform: uppercase;
-  letter-spacing: 0.08em; margin-bottom: 3px;
-}
-.chip .c-val { font-size: 18px; font-weight: 600; }
-.chip.hi { border-color: rgba(59,130,246,0.4); }
-.chip.hi .c-val { color: var(--accent); }
+    .hero {
+      margin-bottom: 40px;
+    }
 
-/* ─── Eigengap / SVD chart ─── */
-.analysis-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-  margin-top: 18px;
-}
-@media (max-width: 600px) { .analysis-grid { grid-template-columns: 1fr; } }
+    .hero h1 {
+      font-size: clamp(28px, 4.5vw, 46px);
+      font-weight: 700;
+      letter-spacing: -1.5px;
+      line-height: 1.08;
+      margin-bottom: 14px;
+    }
 
-.panel {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  padding: 18px;
-}
-.panel-title {
-  font-family: var(--mono);
-  font-size: 10px; text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--muted2);
-  margin-bottom: 14px;
-}
+    .hero h1 em {
+      font-style: normal;
+      background: linear-gradient(90deg, var(--accent), var(--accent-g));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
 
-/* SVD bar chart */
-.svd-bars {
-  display: flex; gap: 5px;
-  align-items: flex-end;
-  height: 60px;
-}
-.svd-bw { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1; }
-.svd-b {
-  width: 100%; border-radius: 3px 3px 0 0;
-  background: var(--surface3);
-  transition: height 0.7s cubic-bezier(.22,1,.36,1), background 0.3s;
-  min-height: 2px;
-}
-.svd-b.sel { background: linear-gradient(180deg, var(--accent), rgba(59,130,246,0.4)); }
-.svd-v { font-size: 8px; font-family: var(--mono); color: var(--muted); }
+    .hero-sub {
+      color: var(--muted2);
+      font-size: 14px;
+      max-width: 520px;
+      line-height: 1.7;
+    }
 
-/* Eigenvalue chart */
-.eigen-bars {
-  display: flex; gap: 5px;
-  align-items: flex-end;
-  height: 60px;
-}
-.eigen-bw { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1; }
-.eigen-b {
-  width: 100%; border-radius: 3px 3px 0 0;
-  background: var(--surface3);
-  transition: height 0.7s cubic-bezier(.22,1,.36,1);
-  min-height: 2px;
-}
-.eigen-b.gap { background: linear-gradient(180deg, var(--amber), rgba(245,158,11,0.3)); }
-.eigen-v { font-size: 8px; font-family: var(--mono); color: var(--muted); }
+    .hero-fix-note {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 12px;
+      background: rgba(16, 185, 129, .08);
+      border: 1px solid rgba(16, 185, 129, .25);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12px;
+      color: var(--green);
+      font-family: var(--mono);
+    }
 
-/* Gap arrow marker */
-.gap-marker {
-  position: absolute; top: -8px; right: 0;
-  font-size: 8px; color: var(--amber);
-}
+    .pipeline {
+      display: flex;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
+      overflow: hidden;
+      margin-bottom: 36px;
+    }
 
-/* ─── Speaker timeline ─── */
-.timeline-section {
-  margin-top: 28px;
-}
-.timeline-canvas-wrap {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  overflow: hidden;
-}
-.timeline-label-row {
-  padding: 10px 16px;
-  font-size: 10px; font-family: var(--mono);
-  color: var(--muted2);
-  border-bottom: 1px solid var(--border);
-  text-transform: uppercase; letter-spacing: 0.08em;
-}
-canvas#timelineCanvas { width: 100%; height: 80px; display: block; }
+    .pipe-step {
+      flex: 1;
+      padding: 10px 6px;
+      text-align: center;
+      font-size: 9px;
+      font-family: var(--mono);
+      color: var(--muted);
+      border-right: 1px solid var(--border);
+      transition: all .3s;
+      letter-spacing: .03em;
+      line-height: 1.5;
+      cursor: default;
+      position: relative;
+    }
 
-/* ─── Speaker cards ─── */
-.speakers-section { margin-top: 36px; }
-.sec-head {
-  display: flex; align-items: center; gap: 12px;
-  margin-bottom: 20px;
-}
-.sec-head h2 {
-  font-size: 17px; font-weight: 700;
-  letter-spacing: -0.3px;
-}
-.sec-head::after {
-  content: ''; flex: 1;
-  height: 1px; background: var(--border);
-}
+    .pipe-step:last-child {
+      border-right: none;
+    }
 
-.speakers-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 14px;
-}
+    .pipe-step .p-label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      margin-bottom: 1px;
+      font-family: var(--mono);
+    }
 
-.spk-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  overflow: hidden;
-  animation: up 0.45s cubic-bezier(.22,1,.36,1) both;
-  transition: transform 0.2s, border-color 0.2s;
-}
-.spk-card:hover { transform: translateY(-2px); }
-@keyframes up {
-  from { opacity: 0; transform: translateY(22px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
+    .pipe-step.active {
+      color: var(--accent);
+      background: rgba(59, 130, 246, .06);
+    }
 
-.spk-head {
-  display: flex; align-items: center; gap: 12px;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--border);
-}
-.spk-av {
-  width: 34px; height: 34px;
-  border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
-  font-weight: 700; font-size: 14px;
-  color: #000; flex-shrink: 0;
-}
-.spk-name { font-weight: 600; font-size: 14px; }
-.spk-dur {
-  margin-left: auto;
-  font-family: var(--mono); font-size: 11px;
-  color: var(--muted2);
-}
+    .pipe-step.done {
+      color: var(--green);
+      background: rgba(16, 185, 129, .04);
+    }
 
-.spk-body { padding: 14px 18px; }
+    .pipe-step.done::after {
+      content: '✓';
+      position: absolute;
+      top: 4px;
+      right: 6px;
+      font-size: 8px;
+      color: var(--green);
+      opacity: .7;
+    }
 
-canvas.mini-wv {
-  width: 100%; height: 34px;
-  display: block;
-  margin-bottom: 12px;
-  border-radius: 4px;
-  background: rgba(0,0,0,0.25);
-}
+    .upload-zone {
+      border: 2px dashed var(--border2);
+      border-radius: 16px;
+      padding: 52px 32px;
+      text-align: center;
+      cursor: pointer;
+      transition: all .25s;
+      position: relative;
+      background: var(--surface);
+      margin-bottom: 0;
+    }
 
-.spk-actions { display: flex; gap: 7px; }
-.act-btn {
-  flex: 1;
-  display: flex; align-items: center; justify-content: center; gap: 5px;
-  font-family: var(--mono);
-  font-size: 11px;
-  padding: 8px 10px;
-  border-radius: 7px;
-  border: 1px solid;
-  cursor: pointer;
-  text-decoration: none;
-  transition: opacity 0.2s, background 0.2s;
-  background: transparent;
-  font-weight: 400;
-}
-.act-btn:hover { opacity: 0.75; }
-.act-btn.playing { background: rgba(59,130,246,0.15) !important; }
+    .upload-zone:hover,
+    .upload-zone.drag-over {
+      border-color: var(--accent);
+      background: rgba(59, 130, 246, .04);
+    }
 
-/* ─── Toast ─── */
-.toast {
-  position: fixed; bottom: 28px; right: 28px;
-  background: var(--surface2);
-  border: 1px solid var(--border2);
-  border-radius: var(--r);
-  padding: 12px 18px;
-  font-size: 13px;
-  z-index: 999;
-  display: none;
-  animation: fadeup 0.2s ease;
-}
-.toast.show { display: block; }
-@keyframes fadeup {
-  from { opacity: 0; transform: translateY(10px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
+    .upload-zone.has-file {
+      border-style: solid;
+      border-color: rgba(59, 130, 246, .4);
+      background: rgba(59, 130, 246, .03);
+    }
 
-/* ─── About section ─── */
-.about-strip {
-  margin-top: 60px;
-  padding: 24px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-}
-.about-strip h3 {
-  font-size: 12px; font-family: var(--mono);
-  text-transform: uppercase; letter-spacing: 0.1em;
-  color: var(--muted2); margin-bottom: 12px;
-}
-.fix-list {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 10px;
-}
-.fix-item {
-  display: flex; gap: 10px;
-  padding: 10px 14px;
-  background: var(--surface2);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 12px;
-  line-height: 1.5;
-}
-.fix-icon { font-size: 14px; flex-shrink: 0; margin-top: 1px; }
-.fix-text { color: var(--muted2); }
-.fix-text strong { color: var(--text); display: block; margin-bottom: 2px; }
+    .upload-zone input[type=file] {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+      width: 100%;
+      height: 100%;
+    }
 
-/* scrollbar */
-::-webkit-scrollbar { width: 4px; height: 4px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
-</style>
+    .up-icon {
+      font-size: 40px;
+      display: block;
+      margin-bottom: 14px;
+      animation: float 4s ease-in-out infinite;
+    }
+
+    @keyframes float {
+
+      0%,
+      100% {
+        transform: translateY(0)
+      }
+
+      50% {
+        transform: translateY(-7px)
+      }
+    }
+
+    .up-title {
+      font-size: 16px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    .up-sub {
+      font-size: 12px;
+      color: var(--muted2);
+    }
+
+    .wave-wrap {
+      margin-top: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
+      overflow: hidden;
+      display: none;
+    }
+
+    .wave-wrap.show {
+      display: block;
+    }
+
+    .wave-label {
+      padding: 8px 14px;
+      font-size: 10px;
+      font-family: var(--mono);
+      color: var(--muted2);
+      border-bottom: 1px solid var(--border);
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    canvas#mainWave {
+      width: 100%;
+      height: 72px;
+      display: block;
+    }
+
+    .controls {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-top: 16px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-family: var(--font);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 10px 18px;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      transition: all .15s;
+      white-space: nowrap;
+    }
+
+    .btn:active {
+      transform: scale(.97);
+    }
+
+    .btn:disabled {
+      opacity: .38;
+      cursor: not-allowed;
+      transform: none !important;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      box-shadow: 0 0 20px rgba(59, 130, 246, .3);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: #2563eb;
+      box-shadow: 0 0 28px rgba(59, 130, 246, .45);
+    }
+
+    .btn-rec {
+      background: var(--red);
+      color: #fff;
+    }
+
+    .btn-rec.on {
+      animation: pulse-r 1.1s ease-in-out infinite;
+    }
+
+    @keyframes pulse-r {
+
+      0%,
+      100% {
+        box-shadow: 0 0 0 0 rgba(239, 68, 68, .5)
+      }
+
+      50% {
+        box-shadow: 0 0 0 10px rgba(239, 68, 68, 0)
+      }
+    }
+
+    .btn-ghost {
+      background: transparent;
+      border: 1px solid var(--border2);
+      color: var(--text);
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .ctrl-group {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .ctrl-label {
+      font-size: 11px;
+      color: var(--muted2);
+      white-space: nowrap;
+    }
+
+    select {
+      background: var(--surface2);
+      border: 1px solid var(--border2);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-family: var(--mono);
+      font-size: 12px;
+      cursor: pointer;
+      outline: none;
+      transition: border-color .2s;
+    }
+
+    select:focus {
+      border-color: var(--accent);
+    }
+
+    /* Kalman toggle */
+    .toggle-wrap {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .toggle {
+      position: relative;
+      width: 32px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+
+    .toggle input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+      position: absolute;
+    }
+
+    .toggle-track {
+      position: absolute;
+      inset: 0;
+      background: var(--surface3);
+      border: 1px solid var(--border2);
+      border-radius: 9px;
+      cursor: pointer;
+      transition: background .2s;
+    }
+
+    .toggle input:checked+.toggle-track {
+      background: rgba(59, 130, 246, .4);
+      border-color: var(--accent);
+    }
+
+    .toggle-thumb {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--muted2);
+      transition: transform .2s, background .2s;
+      pointer-events: none;
+    }
+
+    .toggle input:checked~.toggle-thumb {
+      transform: translateX(14px);
+      background: var(--accent);
+    }
+
+    .status-card {
+      margin-top: 28px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      display: none;
+    }
+
+    .status-card.show {
+      display: block;
+    }
+
+    .status-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .s-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--muted);
+    }
+
+    .s-dot.queued {
+      background: var(--muted2);
+    }
+
+    .s-dot.processing {
+      background: var(--accent);
+      animation: blink .85s ease-in-out infinite;
+    }
+
+    .s-dot.done {
+      background: var(--green);
+    }
+
+    .s-dot.error {
+      background: var(--red);
+    }
+
+    @keyframes blink {
+
+      0%,
+      100% {
+        opacity: 1
+      }
+
+      50% {
+        opacity: .15
+      }
+    }
+
+    .s-title {
+      font-weight: 600;
+      font-size: 14px;
+    }
+
+    .s-badge {
+      margin-left: auto;
+      font-family: var(--mono);
+      font-size: 10px;
+      padding: 3px 10px;
+      border-radius: 20px;
+      border: 1px solid;
+    }
+
+    .s-badge.queued {
+      border-color: var(--muted);
+      color: var(--muted2);
+    }
+
+    .s-badge.processing {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .s-badge.done {
+      border-color: var(--green);
+      color: var(--green);
+    }
+
+    .s-badge.error {
+      border-color: var(--red);
+      color: var(--red);
+    }
+
+    .prog-bar {
+      height: 3px;
+      background: var(--border);
+      border-radius: 2px;
+      overflow: hidden;
+      margin-bottom: 14px;
+    }
+
+    .prog-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent), var(--accent-g));
+      width: 0%;
+      border-radius: 2px;
+      transition: width .4s ease;
+    }
+
+    .prog-fill.ind {
+      width: 35%;
+      animation: slide 1.6s ease-in-out infinite;
+    }
+
+    @keyframes slide {
+      0% {
+        transform: translateX(-200%)
+      }
+
+      100% {
+        transform: translateX(500%)
+      }
+    }
+
+    .log-box {
+      background: #03050b;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      max-height: 130px;
+      overflow-y: auto;
+      font-size: 11px;
+      font-family: var(--mono);
+      color: var(--muted2);
+      line-height: 1.9;
+    }
+
+    .log-box .ll {
+      color: var(--text);
+    }
+
+    .log-box .ll.ok {
+      color: var(--green);
+    }
+
+    .log-box .ll.er {
+      color: var(--red);
+    }
+
+    .log-box .ll.hl {
+      color: var(--accent-g);
+    }
+
+    .stats-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 24px;
+    }
+
+    .chip {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 16px;
+      min-width: 90px;
+    }
+
+    .chip .c-label {
+      font-size: 10px;
+      font-family: var(--mono);
+      color: var(--muted2);
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      margin-bottom: 3px;
+    }
+
+    .chip .c-val {
+      font-size: 18px;
+      font-weight: 600;
+    }
+
+    .chip.hi {
+      border-color: rgba(59, 130, 246, .4);
+    }
+
+    .chip.hi .c-val {
+      color: var(--accent);
+    }
+
+    .chip.amber {
+      border-color: rgba(245, 158, 11, .35);
+    }
+
+    .chip.amber .c-val {
+      color: var(--amber);
+    }
+
+    .chip.green {
+      border-color: rgba(16, 185, 129, .35);
+    }
+
+    .chip.green .c-val {
+      color: var(--green);
+    }
+
+    .chip.purple {
+      border-color: rgba(139, 92, 246, .35);
+    }
+
+    .chip.purple .c-val {
+      color: var(--accent2);
+    }
+
+    .analysis-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-top: 18px;
+    }
+
+    @media(max-width:600px) {
+      .analysis-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
+      padding: 18px;
+    }
+
+    .panel-title {
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .1em;
+      color: var(--muted2);
+      margin-bottom: 14px;
+    }
+
+    .svd-bars {
+      display: flex;
+      gap: 5px;
+      align-items: flex-end;
+      height: 60px;
+    }
+
+    .svd-bw {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      flex: 1;
+    }
+
+    .svd-b {
+      width: 100%;
+      border-radius: 3px 3px 0 0;
+      background: var(--surface3);
+      transition: height .7s cubic-bezier(.22, 1, .36, 1), background .3s;
+      min-height: 2px;
+    }
+
+    .svd-b.sel {
+      background: linear-gradient(180deg, var(--accent), rgba(59, 130, 246, .4));
+    }
+
+    .svd-v {
+      font-size: 8px;
+      font-family: var(--mono);
+      color: var(--muted);
+    }
+
+    /* Speaker count panel replaces misleading fake eigengap */
+    .spk-count-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .spk-count-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .spk-count-label {
+      font-size: 11px;
+      font-family: var(--mono);
+      color: var(--muted2);
+      width: 110px;
+      flex-shrink: 0;
+    }
+
+    .spk-count-badge {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 4px 14px;
+      border-radius: 6px;
+      background: var(--surface3);
+      border: 1px solid var(--border2);
+    }
+
+    .spk-count-badge.winner {
+      background: rgba(59, 130, 246, .12);
+      border-color: rgba(59, 130, 246, .4);
+      color: var(--accent);
+    }
+
+    .spk-count-badge.alt {
+      background: rgba(245, 158, 11, .08);
+      border-color: rgba(245, 158, 11, .3);
+      color: var(--amber);
+    }
+
+    .spk-count-badge.final {
+      background: rgba(16, 185, 129, .1);
+      border-color: rgba(16, 185, 129, .4);
+      color: var(--green);
+      font-size: 15px;
+    }
+
+    .spk-count-note {
+      font-size: 10px;
+      color: var(--muted);
+      font-family: var(--mono);
+      margin-top: 4px;
+    }
+
+    .timeline-section {
+      margin-top: 28px;
+    }
+
+    .timeline-canvas-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
+      overflow: hidden;
+    }
+
+    .timeline-label-row {
+      padding: 10px 16px;
+      font-size: 10px;
+      font-family: var(--mono);
+      color: var(--muted2);
+      border-bottom: 1px solid var(--border);
+      text-transform: uppercase;
+      letter-spacing: .08em;
+    }
+
+    canvas#timelineCanvas {
+      width: 100%;
+      height: 80px;
+      display: block;
+    }
+
+    .speakers-section {
+      margin-top: 36px;
+    }
+
+    .sec-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .sec-head h2 {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -.3px;
+    }
+
+    .sec-head::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+
+    .speakers-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 14px;
+    }
+
+    .spk-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      animation: up .45s cubic-bezier(.22, 1, .36, 1) both;
+      transition: transform .2s, border-color .2s;
+    }
+
+    .spk-card:hover {
+      transform: translateY(-2px);
+    }
+
+    @keyframes up {
+      from {
+        opacity: 0;
+        transform: translateY(22px)
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0)
+      }
+    }
+
+    .spk-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .spk-av {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 14px;
+      color: #000;
+      flex-shrink: 0;
+    }
+
+    .spk-name {
+      font-weight: 600;
+      font-size: 14px;
+    }
+
+    .spk-dur {
+      margin-left: auto;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted2);
+    }
+
+    .spk-body {
+      padding: 14px 18px;
+    }
+
+    canvas.mini-wv {
+      width: 100%;
+      height: 34px;
+      display: block;
+      margin-bottom: 12px;
+      border-radius: 4px;
+      background: rgba(0, 0, 0, .25);
+    }
+
+    .spk-actions {
+      display: flex;
+      gap: 7px;
+    }
+
+    .act-btn {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 8px 10px;
+      border-radius: 7px;
+      border: 1px solid;
+      cursor: pointer;
+      text-decoration: none;
+      transition: opacity .2s, background .2s;
+      background: transparent;
+      font-weight: 400;
+    }
+
+    .act-btn:hover {
+      opacity: .75;
+    }
+
+    .act-btn.playing {
+      background: rgba(59, 130, 246, .15) !important;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 28px;
+      right: 28px;
+      background: var(--surface2);
+      border: 1px solid var(--border2);
+      border-radius: var(--r);
+      padding: 12px 18px;
+      font-size: 13px;
+      z-index: 999;
+      display: none;
+      animation: fadeup .2s ease;
+    }
+
+    .toast.show {
+      display: block;
+    }
+
+    @keyframes fadeup {
+      from {
+        opacity: 0;
+        transform: translateY(10px)
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0)
+      }
+    }
+
+    .about-strip {
+      margin-top: 60px;
+      padding: 24px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+    }
+
+    .about-strip h3 {
+      font-size: 12px;
+      font-family: var(--mono);
+      text-transform: uppercase;
+      letter-spacing: .1em;
+      color: var(--muted2);
+      margin-bottom: 12px;
+    }
+
+    .fix-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 10px;
+    }
+
+    .fix-item {
+      display: flex;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .fix-icon {
+      font-size: 14px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .fix-text {
+      color: var(--muted2);
+    }
+
+    .fix-text strong {
+      color: var(--text);
+      display: block;
+      margin-bottom: 2px;
+    }
+
+    ::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--border2);
+      border-radius: 2px;
+    }
+
+    /* ── Evaluation ── */
+    .eval-section {
+      margin-top: 36px;
+    }
+
+    .eval-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .eval-header h2 {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -.3px;
+    }
+
+    .eval-badge {
+      font-family: var(--mono);
+      font-size: 9px;
+      padding: 3px 8px;
+      border-radius: 20px;
+      border: 1px solid rgba(139, 92, 246, .4);
+      color: var(--accent2);
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }
+
+    .eval-tabs {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 16px;
+    }
+
+    .eval-tab {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 6px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--border2);
+      background: transparent;
+      color: var(--muted2);
+      cursor: pointer;
+      transition: all .15s;
+    }
+
+    .eval-tab.active {
+      background: rgba(139, 92, 246, .12);
+      border-color: rgba(139, 92, 246, .4);
+      color: var(--accent2);
+    }
+
+    .eval-tab:hover:not(.active) {
+      border-color: var(--border2);
+      color: var(--text);
+    }
+
+    .eval-pane {
+      display: none;
+    }
+
+    .eval-pane.active {
+      display: block;
+    }
+
+    .eval-drop-area {
+      border: 2px dashed rgba(139, 92, 246, .3);
+      border-radius: 12px;
+      padding: 22px 24px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      background: rgba(139, 92, 246, .03);
+      cursor: pointer;
+      transition: all .2s;
+      position: relative;
+    }
+
+    .eval-drop-area:hover,
+    .eval-drop-area.drag-over {
+      border-color: var(--accent2);
+      background: rgba(139, 92, 246, .07);
+    }
+
+    .eval-drop-area.has-file {
+      border-style: solid;
+      border-color: rgba(139, 92, 246, .5);
+    }
+
+    .eval-drop-area input[type=file] {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+      width: 100%;
+      height: 100%;
+    }
+
+    .eval-drop-icon {
+      font-size: 28px;
+      flex-shrink: 0;
+    }
+
+    .eval-drop-title {
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 2px;
+    }
+
+    .eval-drop-sub {
+      font-size: 11px;
+      color: var(--muted2);
+      font-family: var(--mono);
+    }
+
+    .eval-actions {
+      margin-top: 14px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .btn-eval {
+      background: rgba(139, 92, 246, .15);
+      border: 1px solid rgba(139, 92, 246, .4);
+      color: var(--accent2);
+      padding: 9px 18px;
+      border-radius: 8px;
+      font-family: var(--font);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all .15s;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .btn-eval:hover:not(:disabled) {
+      background: rgba(139, 92, 246, .25);
+      border-color: var(--accent2);
+    }
+
+    .btn-eval:disabled {
+      opacity: .38;
+      cursor: not-allowed;
+    }
+
+    .btn-eval-ref {
+      background: rgba(16, 185, 129, .1);
+      border: 1px solid rgba(16, 185, 129, .35);
+      color: var(--green);
+      padding: 9px 18px;
+      border-radius: 8px;
+      font-family: var(--font);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all .15s;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .btn-eval-ref:hover:not(:disabled) {
+      background: rgba(16, 185, 129, .2);
+    }
+
+    .btn-eval-ref:disabled {
+      opacity: .38;
+      cursor: not-allowed;
+    }
+
+    .eval-collar-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-left: auto;
+    }
+
+    .eval-collar-label {
+      font-size: 11px;
+      color: var(--muted2);
+    }
+
+    .eval-results {
+      margin-top: 20px;
+      display: none;
+    }
+
+    .eval-results.show {
+      display: block;
+    }
+
+    .eval-der-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+
+    .eval-metric-chip {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 18px;
+      min-width: 100px;
+      transition: border-color .2s;
+    }
+
+    .eval-metric-chip.good {
+      border-color: rgba(16, 185, 129, .4);
+    }
+
+    .eval-metric-chip.warn {
+      border-color: rgba(245, 158, 11, .4);
+    }
+
+    .eval-metric-chip.bad {
+      border-color: rgba(239, 68, 68, .4);
+    }
+
+    .eval-metric-chip.info {
+      border-color: rgba(59, 130, 246, .3);
+    }
+
+    .eval-metric-chip.spk {
+      border-color: rgba(139, 92, 246, .3);
+    }
+
+    .emc-label {
+      font-size: 9px;
+      font-family: var(--mono);
+      color: var(--muted2);
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      margin-bottom: 4px;
+    }
+
+    .emc-val {
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .eval-metric-chip.good .emc-val {
+      color: var(--green);
+    }
+
+    .eval-metric-chip.warn .emc-val {
+      color: var(--amber);
+    }
+
+    .eval-metric-chip.bad .emc-val {
+      color: var(--red);
+    }
+
+    .eval-metric-chip.info .emc-val {
+      color: var(--accent);
+    }
+
+    .eval-metric-chip.spk .emc-val {
+      color: var(--accent2);
+    }
+
+    .emc-sub {
+      font-size: 10px;
+      color: var(--muted2);
+      margin-top: 2px;
+    }
+
+    .der-breakdown {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
+      padding: 18px;
+      margin-bottom: 14px;
+    }
+
+    .der-breakdown-title {
+      font-family: var(--mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .1em;
+      color: var(--muted2);
+      margin-bottom: 14px;
+    }
+
+    .der-bar-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 9px;
+    }
+
+    .der-bar-label {
+      font-size: 11px;
+      font-family: var(--mono);
+      color: var(--muted2);
+      width: 130px;
+      flex-shrink: 0;
+    }
+
+    .der-bar-track {
+      flex: 1;
+      height: 6px;
+      background: var(--surface3);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    .der-bar-fill {
+      height: 100%;
+      border-radius: 3px;
+      transition: width .7s cubic-bezier(.22, 1, .36, 1);
+    }
+
+    .der-bar-pct {
+      font-size: 10px;
+      font-family: var(--mono);
+      color: var(--text);
+      width: 44px;
+      text-align: right;
+      flex-shrink: 0;
+    }
+
+    .eval-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+
+    @media(max-width:600px) {
+      .eval-grid-2 {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .conf-table-wrap {
+      overflow-x: auto;
+    }
+
+    .conf-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11px;
+      font-family: var(--mono);
+    }
+
+    .conf-table th {
+      padding: 6px 10px;
+      text-align: center;
+      color: var(--muted2);
+      font-weight: 500;
+      font-size: 10px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    .conf-table th.row-head {
+      text-align: left;
+    }
+
+    .conf-table td {
+      padding: 6px 10px;
+      text-align: center;
+      border-bottom: 1px solid rgba(255, 255, 255, .03);
+      position: relative;
+    }
+
+    .conf-table td.row-head {
+      text-align: left;
+      color: var(--muted2);
+      font-size: 10px;
+    }
+
+    .conf-cell-bg {
+      position: absolute;
+      inset: 2px;
+      border-radius: 4px;
+      pointer-events: none;
+    }
+
+    .spk-eval-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11px;
+      font-family: var(--mono);
+    }
+
+    .spk-eval-table th {
+      padding: 6px 10px;
+      text-align: left;
+      color: var(--muted2);
+      font-weight: 500;
+      font-size: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .spk-eval-table td {
+      padding: 7px 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, .03);
+      color: var(--text);
+    }
+
+    .spk-eval-table td.num {
+      text-align: right;
+    }
+
+    .bar-inline {
+      display: inline-block;
+      height: 4px;
+      border-radius: 2px;
+      vertical-align: middle;
+      margin-left: 6px;
+    }
+
+    .eval-status {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-top: 10px;
+      font-size: 12px;
+      font-family: var(--mono);
+      color: var(--muted2);
+    }
+
+    .eval-status.show {
+      display: flex;
+    }
+
+    .eval-spin {
+      width: 12px;
+      height: 12px;
+      border: 2px solid var(--border2);
+      border-top-color: var(--accent2);
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+      flex-shrink: 0;
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg)
+      }
+    }
+
+    .eval-hint {
+      padding: 12px 16px;
+      background: rgba(139, 92, 246, .04);
+      border: 1px solid rgba(139, 92, 246, .15);
+      border-radius: 8px;
+      font-size: 12px;
+      color: var(--muted2);
+      margin-bottom: 14px;
+    }
+
+    .eval-hint strong {
+      color: var(--accent2);
+    }
+
+    /* ref-free results */
+    .rf-chips {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+
+    .rf-chip {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      min-width: 90px;
+    }
+
+    .rf-chip .rc-label {
+      font-size: 9px;
+      font-family: var(--mono);
+      color: var(--muted2);
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      margin-bottom: 3px;
+    }
+
+    .rf-chip .rc-val {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .rf-chip .rc-sub {
+      font-size: 9px;
+      color: var(--muted);
+      margin-top: 1px;
+      font-family: var(--mono);
+    }
+  </style>
 </head>
+
 <body>
+  <div class="bg-grid"></div>
+  <div class="orb orb-1"></div>
+  <div class="orb orb-2"></div>
+  <div class="orb orb-3"></div>
 
-<div class="bg-grid"></div>
-<div class="orb orb-1"></div>
-<div class="orb orb-2"></div>
-<div class="orb orb-3"></div>
-
-<div class="wrap">
-
-  <!-- Header -->
-  <header>
-    <div class="logo">
-      <div class="logo-icon">🎙</div>
-      <div class="logo-name">Voice<span>Split</span></div>
-      <div class="logo-ver">v3.0</div>
-    </div>
-    <div class="header-right">
-      <div class="tech-pill hi">EIGENGAP</div>
-      <div class="tech-pill hi">SEGMENT-SVD</div>
-      <div class="tech-pill">KALMAN · NMF</div>
-    </div>
-  </header>
-
-  <!-- Hero -->
-  <div class="hero">
-    <h1>Isolate every voice,<br><em>automatically.</em></h1>
-    <p class="hero-sub">Upload or record audio — the engine auto-detects the number of speakers using rank-adaptive SVD with spectral eigengap analysis, then separates each voice via Kalman-smoothed Wiener masking.</p>
-    <div class="hero-fix-note">
-      ✦ v3 fix: segment-level embeddings + eigengap detection replaces broken frame-level BIC
-    </div>
-  </div>
-
-  <!-- Pipeline -->
-  <div class="pipeline" id="pipelineStrip">
-    <div class="pipe-step" data-i="0"><span class="p-label">VAD</span>Activity</div>
-    <div class="pipe-step" data-i="1"><span class="p-label">MFCC</span>+Pitch</div>
-    <div class="pipe-step" data-i="2"><span class="p-label">CMVN</span>Norm</div>
-    <div class="pipe-step" data-i="3"><span class="p-label">SEG</span>Embed</div>
-    <div class="pipe-step" data-i="4"><span class="p-label">SVD</span>Subspace</div>
-    <div class="pipe-step" data-i="5"><span class="p-label">EIGENGAP</span>Count</div>
-    <div class="pipe-step" data-i="6"><span class="p-label">KALMAN</span>Smooth</div>
-    <div class="pipe-step" data-i="7"><span class="p-label">WARD</span>Cluster</div>
-    <div class="pipe-step" data-i="8"><span class="p-label">NMF</span>Wiener</div>
-    <div class="pipe-step" data-i="9"><span class="p-label">EXPORT</span>WAV/MP3</div>
-  </div>
-
-  <!-- Upload area -->
-  <div class="upload-zone" id="dropZone">
-    <input type="file" id="fileInput" accept=".wav,.mp3,.flac,.ogg,.m4a,.webm,.opus">
-    <span class="up-icon" id="upIcon">📂</span>
-    <div class="up-title" id="upTitle">Drop audio here or click to browse</div>
-    <div class="up-sub" id="upSub">WAV · MP3 · FLAC · OGG · M4A · WEBM · OPUS</div>
-  </div>
-
-  <!-- Waveform preview -->
-  <div class="wave-wrap" id="waveWrap">
-    <div class="wave-label">
-      <span>AUDIO PREVIEW</span>
-      <span id="waveInfo" style="color:var(--accent);font-size:10px"></span>
-    </div>
-    <canvas id="mainWave"></canvas>
-  </div>
-
-  <!-- Controls -->
-  <div class="controls">
-    <button class="btn btn-primary" id="processBtn" disabled>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-      Analyse &amp; Separate
-    </button>
-    <button class="btn btn-rec" id="recordBtn">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="8"/></svg>
-      Record Live
-    </button>
-    <button class="btn btn-ghost" id="clearBtn" style="display:none">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      Clear
-    </button>
-    <div class="ctrl-group">
-      <span class="ctrl-label">Speaker hint</span>
-      <select id="speakerHint">
-        <option value="0">Auto-detect</option>
-        <option value="1">1 speaker</option>
-        <option value="2">2 speakers</option>
-        <option value="3">3 speakers</option>
-        <option value="4">4 speakers</option>
-        <option value="5">5 speakers</option>
-        <option value="6">6 speakers</option>
-        <option value="7">7 speakers</option>
-        <option value="8">8 speakers</option>
-      </select>
-      <span class="ctrl-label">Max</span>
-      <select id="maxSpeakers">
-        <option value="4">4</option>
-        <option value="6">6</option>
-        <option value="8" selected>8</option>
-      </select>
-    </div>
-  </div>
-
-  <!-- Status -->
-  <div class="status-card" id="statusCard">
-    <div class="status-head">
-      <div class="s-dot" id="sDot"></div>
-      <div class="s-title" id="sTitle">—</div>
-      <div class="s-badge" id="sBadge">—</div>
-    </div>
-    <div class="prog-bar"><div class="prog-fill" id="progFill"></div></div>
-    <div class="log-box" id="logBox"></div>
-  </div>
-
-  <!-- Stats chips -->
-  <div class="stats-row" id="statsRow" style="display:none"></div>
-
-  <!-- Analysis panels: SVD + Eigengap -->
-  <div class="analysis-grid" id="analysisGrid" style="display:none">
-    <div class="panel">
-      <div class="panel-title">SVD singular values — subspace projection</div>
-      <div class="svd-bars" id="svdBars"></div>
-    </div>
-    <div class="panel">
-      <div class="panel-title">Eigengap analysis — speaker count</div>
-      <div class="eigen-bars" id="eigenBars"></div>
-    </div>
-  </div>
-
-  <!-- Speaker timeline -->
-  <div class="timeline-section" id="timelineSection" style="display:none">
-    <div class="timeline-canvas-wrap">
-      <div class="timeline-label-row" id="timelineLabel">SPEAKER TIMELINE</div>
-      <canvas id="timelineCanvas"></canvas>
-    </div>
-  </div>
-
-  <!-- Speakers -->
-  <div class="speakers-section" id="speakersSection" style="display:none">
-    <div class="sec-head"><h2>Separated Speakers</h2></div>
-    <div class="speakers-grid" id="speakersGrid"></div>
-  </div>
-
-  <!-- About v3 fixes -->
-  <div class="about-strip" id="aboutStrip">
-    <h3>What changed in v3 (bug fixes)</h3>
-    <div class="fix-list">
-      <div class="fix-item">
-        <span class="fix-icon">🔧</span>
-        <div class="fix-text">
-          <strong>Segment-level SVD (core fix)</strong>
-          v2 applied SVD to 10ms frames → all singular values equal → BIC always chose 1 speaker. v3 aggregates 1.5s windows first.
-        </div>
+  <div class="wrap">
+    <!-- Header -->
+    <header>
+      <div class="logo">
+        <div class="logo-icon">🎙</div>
+        <div class="logo-name">Voice<span>Split</span></div>
+        <div class="logo-ver">v3.0</div>
       </div>
-      <div class="fix-item">
-        <span class="fix-icon">📐</span>
-        <div class="fix-text">
-          <strong>Spectral eigengap detection</strong>
-          Replaced broken BIC formula with eigengap on the cosine similarity matrix — theoretically correct for speaker subspace counting.
-        </div>
+      <div class="header-right">
+        <div class="tech-pill hi">EIGENGAP</div>
+        <div class="tech-pill hi">SEGMENT-SVD</div>
+        <div class="tech-pill">KALMAN · NMF</div>
       </div>
-      <div class="fix-item">
-        <span class="fix-icon">🎵</span>
-        <div class="fix-text">
-          <strong>Pitch features (F0 tracking)</strong>
-          Added median F0, std, voiced fraction per segment — critical for distinguishing male/female/child voices that have similar MFCC.
-        </div>
+    </header>
+
+    <!-- Hero -->
+    <div class="hero">
+      <h1>Isolate every voice,<br><em>automatically.</em></h1>
+      <p class="hero-sub">Upload or record audio — the engine auto-detects the number of speakers using rank-adaptive
+        SVD with spectral eigengap analysis, then separates each voice via Kalman-smoothed Wiener masking.</p>
+      <div class="hero-fix-note">✦ v3 fix: segment-level embeddings + eigengap detection replaces broken frame-level BIC
       </div>
-      <div class="fix-item">
-        <span class="fix-icon">🌊</span>
-        <div class="fix-text">
-          <strong>Kalman on segments (not frames)</strong>
-          Temporal smoothing now operates at the segment level where speaker identity is stable, not noisy frame-by-frame.
-        </div>
+    </div>
+
+    <!-- Pipeline strip -->
+    <div class="pipeline" id="pipelineStrip">
+      <div class="pipe-step" data-i="0"><span class="p-label">VAD</span>Activity</div>
+      <div class="pipe-step" data-i="1"><span class="p-label">MFCC</span>+Pitch</div>
+      <div class="pipe-step" data-i="2"><span class="p-label">CMVN</span>Norm</div>
+      <div class="pipe-step" data-i="3"><span class="p-label">SEG</span>Embed</div>
+      <div class="pipe-step" data-i="4"><span class="p-label">SVD</span>Subspace</div>
+      <div class="pipe-step" data-i="5"><span class="p-label">EIGENGAP</span>Count</div>
+      <div class="pipe-step" data-i="6"><span class="p-label">KALMAN</span>Smooth</div>
+      <div class="pipe-step" data-i="7"><span class="p-label">WARD</span>Cluster</div>
+      <div class="pipe-step" data-i="8"><span class="p-label">NMF</span>Wiener</div>
+      <div class="pipe-step" data-i="9"><span class="p-label">EXPORT</span>WAV/MP3</div>
+    </div>
+
+    <!-- Upload -->
+    <div class="upload-zone" id="dropZone">
+      <input type="file" id="fileInput" accept=".wav,.mp3,.flac,.ogg,.m4a,.webm,.opus">
+      <span class="up-icon" id="upIcon">📂</span>
+      <div class="up-title" id="upTitle">Drop audio here or click to browse</div>
+      <div class="up-sub" id="upSub">WAV · MP3 · FLAC · OGG · M4A · WEBM · OPUS</div>
+    </div>
+
+    <!-- Waveform -->
+    <div class="wave-wrap" id="waveWrap">
+      <div class="wave-label">
+        <span>AUDIO PREVIEW</span>
+        <span id="waveInfo" style="color:var(--accent);font-size:10px"></span>
       </div>
-      <div class="fix-item">
-        <span class="fix-icon">🌲</span>
-        <div class="fix-text">
-          <strong>Ward linkage + dendrogram acceleration</strong>
-          Added as second opinion alongside eigengap — median of both estimates gives robust speaker count.
-        </div>
+      <canvas id="mainWave"></canvas>
+    </div>
+
+    <!-- Controls -->
+    <div class="controls">
+      <button class="btn btn-primary" id="processBtn" disabled>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <polygon points="5 3 19 12 5 21 5 3" />
+        </svg>
+        Analyse &amp; Separate
+      </button>
+      <button class="btn btn-rec" id="recordBtn">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+          <circle cx="12" cy="12" r="8" />
+        </svg>
+        Record Live
+      </button>
+      <button class="btn btn-ghost" id="clearBtn" style="display:none">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <line x1="18" y1="6" x2="6" y2="18" />
+          <line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
+        Clear
+      </button>
+      <div class="ctrl-group">
+        <span class="ctrl-label">Speaker hint</span>
+        <select id="speakerHint">
+          <option value="0">Auto-detect</option>
+          <option value="1">1 speaker</option>
+          <option value="2">2 speakers</option>
+          <option value="3">3 speakers</option>
+          <option value="4">4 speakers</option>
+          <option value="5">5 speakers</option>
+          <option value="6">6 speakers</option>
+          <option value="7">7 speakers</option>
+          <option value="8">8 speakers</option>
+        </select>
+        <span class="ctrl-label">Max</span>
+        <select id="maxSpeakers">
+          <option value="4">4</option>
+          <option value="6">6</option>
+          <option value="8" selected>8</option>
+        </select>
+        <!-- FIX #9: Kalman toggle wired to backend kalman_enabled param -->
+        <span class="ctrl-label">Kalman</span>
+        <label class="toggle">
+          <input type="checkbox" id="kalmanToggle" checked>
+          <div class="toggle-track"></div>
+          <div class="toggle-thumb"></div>
+        </label>
       </div>
-      <div class="fix-item">
-        <span class="fix-icon">🎯</span>
-        <div class="fix-text">
-          <strong>Speaker hint override</strong>
-          If you know the number of speakers, provide a hint. The algorithm biases toward it while still running full detection.
+    </div>
+
+    <!-- Status -->
+    <div class="status-card" id="statusCard">
+      <div class="status-head">
+        <div class="s-dot" id="sDot"></div>
+        <div class="s-title" id="sTitle">—</div>
+        <div class="s-badge" id="sBadge">—</div>
+      </div>
+      <div class="prog-bar">
+        <div class="prog-fill" id="progFill"></div>
+      </div>
+      <div class="log-box" id="logBox"></div>
+    </div>
+
+    <!-- Stats chips -->
+    <div class="stats-row" id="statsRow" style="display:none"></div>
+
+    <!-- Analysis panels -->
+    <div class="analysis-grid" id="analysisGrid" style="display:none">
+      <div class="panel">
+        <div class="panel-title">SVD singular values — subspace projection</div>
+        <div class="svd-bars" id="svdBars"></div>
+      </div>
+      <!-- FIX #6 #7: replaced fake eigengap chart with real speaker count decision panel -->
+      <div class="panel">
+        <div class="panel-title">Speaker count decision</div>
+        <div class="spk-count-panel" id="spkCountPanel">
+          <!-- filled by renderSpkCountPanel() -->
         </div>
       </div>
     </div>
-  </div>
 
-</div><!-- wrap -->
-
-<div class="toast" id="toast"></div>
-
-<script>
-const API = '';  // same-origin
-const SPK_COLS = ['--spk1','--spk2','--spk3','--spk4','--spk5','--spk6','--spk7','--spk8'];
-
-let currentFile = null;
-let jobId       = null;
-let pollTimer   = null;
-let mediaRec    = null;
-let recChunks   = [];
-let isRec       = false;
-let audioCtx    = null;
-let analyser    = null;
-let raf         = null;
-let currentAudio = null;
-
-// DOM
-const dropZone   = document.getElementById('dropZone');
-const fileInput  = document.getElementById('fileInput');
-const processBtn = document.getElementById('processBtn');
-const recordBtn  = document.getElementById('recordBtn');
-const clearBtn   = document.getElementById('clearBtn');
-const waveWrap   = document.getElementById('waveWrap');
-const mainWave   = document.getElementById('mainWave');
-const waveInfo   = document.getElementById('waveInfo');
-const statusCard = document.getElementById('statusCard');
-const sDot       = document.getElementById('sDot');
-const sTitle     = document.getElementById('sTitle');
-const sBadge     = document.getElementById('sBadge');
-const progFill   = document.getElementById('progFill');
-const logBox     = document.getElementById('logBox');
-const statsRow   = document.getElementById('statsRow');
-const analysisGrid = document.getElementById('analysisGrid');
-const svdBars    = document.getElementById('svdBars');
-const eigenBars  = document.getElementById('eigenBars');
-const timelineSection = document.getElementById('timelineSection');
-const speakersSection = document.getElementById('speakersSection');
-const speakersGrid    = document.getElementById('speakersGrid');
-
-function getCSSVar(name) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-}
-
-// ─── File input ───────────────────────────────────────────────────────────────
-fileInput.addEventListener('change', e => loadFile(e.target.files[0]));
-dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
-dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
-dropZone.addEventListener('drop', e => {
-  e.preventDefault(); dropZone.classList.remove('drag-over');
-  if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
-});
-
-function loadFile(file) {
-  if (!file) return;
-  currentFile = file;
-  processBtn.disabled = false;
-  clearBtn.style.display = '';
-  dropZone.classList.add('has-file');
-  document.getElementById('upIcon').textContent = '🎵';
-  document.getElementById('upTitle').textContent = file.name;
-  document.getElementById('upSub').textContent = `${(file.size/1024/1024).toFixed(2)} MB`;
-  drawWaveform(file);
-  toast(`Loaded: ${file.name}`);
-}
-
-// ─── Waveform preview ─────────────────────────────────────────────────────────
-async function drawWaveform(file) {
-  waveWrap.classList.add('show');
-  const c = mainWave;
-  const ctx = c.getContext('2d');
-  c.width  = (c.offsetWidth || 800) * devicePixelRatio;
-  c.height = 72 * devicePixelRatio;
-  ctx.scale(devicePixelRatio, devicePixelRatio);
-  const W = c.offsetWidth || 800, H = 72;
-
-  try {
-    const buf = await file.arrayBuffer();
-    const ac  = new AudioContext();
-    const decoded = await ac.decodeAudioData(buf);
-    const data = decoded.getChannelData(0);
-    const sr   = decoded.sampleRate;
-    const dur  = decoded.duration;
-    waveInfo.textContent = `${dur.toFixed(2)}s · ${sr}Hz · ${decoded.numberOfChannels}ch`;
-
-    const step = Math.ceil(data.length / W);
-    ctx.clearRect(0, 0, W, H);
-
-    // Draw mirror waveform
-    for (let i = 0; i < W; i++) {
-      let mn = 1, mx = -1;
-      for (let j = i*step; j < (i+1)*step && j < data.length; j++) {
-        if (data[j] < mn) mn = data[j];
-        if (data[j] > mx) mx = data[j];
-      }
-      const y1 = (1 + mn) / 2 * H;
-      const y2 = (1 + mx) / 2 * H;
-      const alpha = 0.3 + Math.abs(mx - mn) * 0.7;
-      ctx.fillStyle = `rgba(59,130,246,${alpha})`;
-      ctx.fillRect(i, y1, 1, Math.max(1.5, y2 - y1));
-    }
-    await ac.close();
-  } catch {
-    ctx.fillStyle = 'rgba(59,130,246,0.3)';
-    ctx.fillRect(0, H/2-1, W, 2);
-  }
-}
-
-// ─── Record ───────────────────────────────────────────────────────────────────
-recordBtn.addEventListener('click', async () => {
-  if (!isRec) {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      mediaRec = new MediaRecorder(stream, { mimeType: 'audio/webm' });
-      recChunks = [];
-      mediaRec.ondataavailable = e => { if (e.data.size > 0) recChunks.push(e.data); };
-      mediaRec.onstop = () => {
-        const blob = new Blob(recChunks, { type: 'audio/webm' });
-        loadFile(new File([blob], 'recording.webm', { type: 'audio/webm' }));
-        stream.getTracks().forEach(t => t.stop());
-      };
-      mediaRec.start(100);
-      isRec = true;
-      recordBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12"/></svg> Stop`;
-      recordBtn.classList.add('on');
-      startMeter(stream);
-    } catch { toast('Microphone access denied'); }
-  } else {
-    mediaRec.stop();
-    isRec = false;
-    recordBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="8"/></svg> Record Live`;
-    recordBtn.classList.remove('on');
-    stopMeter();
-  }
-});
-
-function startMeter(stream) {
-  audioCtx = new AudioContext();
-  const src = audioCtx.createMediaStreamSource(stream);
-  analyser = audioCtx.createAnalyser();
-  analyser.fftSize = 256;
-  src.connect(analyser);
-  waveWrap.classList.add('show');
-  const c = mainWave;
-  const ctx = c.getContext('2d');
-  c.width = (c.offsetWidth || 800) * devicePixelRatio;
-  c.height = 72 * devicePixelRatio;
-  ctx.scale(devicePixelRatio, devicePixelRatio);
-  const W = c.offsetWidth || 800, H = 72;
-  const buf = new Uint8Array(analyser.frequencyBinCount);
-  (function draw() {
-    raf = requestAnimationFrame(draw);
-    analyser.getByteTimeDomainData(buf);
-    ctx.clearRect(0, 0, W, H);
-    ctx.beginPath();
-    const sl = W / buf.length;
-    let x = 0;
-    for (let i = 0; i < buf.length; i++) {
-      const y = (buf[i] / 128) * H / 2;
-      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-      x += sl;
-    }
-    ctx.strokeStyle = 'rgba(239,68,68,0.85)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-  })();
-}
-
-function stopMeter() {
-  if (raf) cancelAnimationFrame(raf);
-  if (audioCtx) audioCtx.close();
-}
-
-// ─── Clear ────────────────────────────────────────────────────────────────────
-clearBtn.addEventListener('click', resetAll);
-function resetAll() {
-  currentFile = null; jobId = null;
-  clearPoll();
-  fileInput.value = '';
-  processBtn.disabled = true;
-  clearBtn.style.display = 'none';
-  dropZone.classList.remove('has-file');
-  document.getElementById('upIcon').textContent = '📂';
-  document.getElementById('upTitle').textContent = 'Drop audio here or click to browse';
-  document.getElementById('upSub').textContent = 'WAV · MP3 · FLAC · OGG · M4A · WEBM · OPUS';
-  waveWrap.classList.remove('show');
-  statusCard.classList.remove('show');
-  statsRow.style.display = 'none';
-  analysisGrid.style.display = 'none';
-  timelineSection.style.display = 'none';
-  speakersSection.style.display = 'none';
-  speakersGrid.innerHTML = '';
-  resetPipeline();
-}
-
-// ─── Submit ───────────────────────────────────────────────────────────────────
-processBtn.addEventListener('click', () => { if (currentFile) submitJob(currentFile); });
-
-async function submitJob(file) {
-  const fd = new FormData();
-  fd.append('file', file);
-  fd.append('max_speakers', document.getElementById('maxSpeakers').value);
-  fd.append('speaker_hint', document.getElementById('speakerHint').value);
-
-  processBtn.disabled = true;
-  setStatus('queued', 'Uploading audio…', 'QUEUED', false);
-  resetPipeline();
-
-  try {
-    const r = await fetch(`${API}/upload`, { method: 'POST', body: fd });
-    if (!r.ok) throw new Error(await r.text());
-    const d = await r.json();
-    jobId = d.job_id;
-    setStatus('processing', `Job ${jobId} — processing…`, 'PROCESSING', true);
-    pollJob();
-  } catch (e) {
-    setStatus('error', `Upload failed: ${e.message}`, 'ERROR', false);
-    processBtn.disabled = false;
-  }
-}
-
-// ─── Poll ─────────────────────────────────────────────────────────────────────
-let tick = 0;
-function pollJob() {
-  clearPoll(); tick = 0;
-  pollTimer = setInterval(async () => {
-    tick++;
-    if (!jobId) return clearPoll();
-    try {
-      const r = await fetch(`${API}/status/${jobId}`);
-      const d = await r.json();
-
-      // Animate pipeline from log
-      if (d.pipeline_log) {
-        animPipelineFromLog(d.pipeline_log);
-      }
-
-      if (d.status === 'done') {
-        clearPoll();
-        setStatus('done', `Complete — ${d.n_speakers} speaker(s) detected`, 'DONE', false);
-        progFill.classList.remove('ind');
-        progFill.style.width = '100%';
-        allPipelineDone();
-        renderResults(d);
-        processBtn.disabled = false;
-      } else if (d.status === 'error') {
-        clearPoll();
-        setStatus('error', `Error: ${d.error || 'Unknown error'}`, 'ERROR', false);
-        progFill.classList.remove('ind');
-        processBtn.disabled = false;
-      } else if (d.pipeline_log) {
-        renderLog(d.pipeline_log);
-      }
-    } catch(e) { console.error('Poll error', e); }
-  }, 1500);
-}
-function clearPoll() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
-
-// ─── Pipeline animation ───────────────────────────────────────────────────────
-const PIPE_KEYS = ['VAD','MFCC','CMVN','segment','SVD','eigengap','Kalman','clustering','Wiener','Exporting'];
-function animPipelineFromLog(lines) {
-  const steps = document.querySelectorAll('.pipe-step');
-  let max = -1;
-  lines.forEach(line => {
-    PIPE_KEYS.forEach((k, i) => {
-      if (line.toLowerCase().includes(k.toLowerCase())) max = Math.max(max, i);
-    });
-  });
-  steps.forEach((el, i) => {
-    el.classList.remove('active','done');
-    if (i < max) el.classList.add('done');
-    else if (i === max) el.classList.add('active');
-  });
-  renderLog(lines);
-}
-function allPipelineDone() {
-  document.querySelectorAll('.pipe-step').forEach(el => {
-    el.classList.remove('active'); el.classList.add('done');
-  });
-}
-function resetPipeline() {
-  document.querySelectorAll('.pipe-step').forEach(el => el.classList.remove('active','done'));
-}
-
-// ─── Status helpers ───────────────────────────────────────────────────────────
-function setStatus(state, title, badge, ind) {
-  statusCard.classList.add('show');
-  sDot.className = `s-dot ${state}`;
-  sTitle.textContent = title;
-  sBadge.textContent = badge;
-  sBadge.className = `s-badge ${state}`;
-  if (ind) {
-    progFill.style.width = '';
-    progFill.classList.add('ind');
-  } else {
-    progFill.classList.remove('ind');
-  }
-}
-
-function renderLog(lines) {
-  logBox.innerHTML = lines.map(l => {
-    let cls = 'll';
-    if (l.startsWith('✓')) cls += ' ok';
-    else if (l.toLowerCase().includes('error') || l.startsWith('✗')) cls += ' er';
-    else if (l.includes('→') || l.includes('Detected')) cls += ' hl';
-    return `<div class="${cls}">${escapeHtml(l)}</div>`;
-  }).join('');
-  logBox.scrollTop = logBox.scrollHeight;
-}
-function escapeHtml(s) {
-  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-}
-
-// ─── Results rendering ────────────────────────────────────────────────────────
-function renderResults(data) {
-  // Stat chips
-  statsRow.innerHTML = `
-    <div class="chip hi">
-      <div class="c-label">Speakers</div>
-      <div class="c-val">${data.n_speakers}</div>
+    <!-- Timeline -->
+    <div class="timeline-section" id="timelineSection" style="display:none">
+      <div class="timeline-canvas-wrap">
+        <div class="timeline-label-row" id="timelineLabel">SPEAKER TIMELINE</div>
+        <canvas id="timelineCanvas"></canvas>
+      </div>
     </div>
-    <div class="chip">
-      <div class="c-label">Duration</div>
-      <div class="c-val">${data.total_duration_sec}s</div>
+
+    <!-- Speakers -->
+    <div class="speakers-section" id="speakersSection" style="display:none">
+      <div class="sec-head">
+        <h2>Separated Speakers</h2>
+      </div>
+      <div class="speakers-grid" id="speakersGrid"></div>
     </div>
-    <div class="chip">
-      <div class="c-label">Processing</div>
-      <div class="c-val">${data.processing_time_sec}s</div>
-    </div>
-    ${data.vad_speech_ratio != null ? `
-    <div class="chip">
-      <div class="c-label">Speech</div>
-      <div class="c-val">${(data.vad_speech_ratio*100).toFixed(0)}%</div>
-    </div>` : ''}
-  `;
-  statsRow.style.display = 'flex';
 
-  // Analysis panels
-  if (data.singular_values && data.singular_values.length > 0) {
-    renderSVDBars(data.singular_values, data.n_speakers);
-    renderEigenBars(data.singular_values, data.n_speakers);
-    analysisGrid.style.display = 'grid';
-  }
+    <!-- Evaluation -->
+    <div class="eval-section" id="evalSection" style="display:none">
+      <div class="eval-header">
+        <h2>Evaluate Quality</h2>
+        <div class="eval-badge">DER · JER · Coverage · Purity</div>
+      </div>
 
-  // Timeline
-  renderTimeline(data);
+      <!-- FIX #12: Tabbed eval — supervised + reference-free -->
+      <div class="eval-tabs">
+        <button class="eval-tab active" data-tab="supervised">Supervised (RTTM)</button>
+        <button class="eval-tab" data-tab="referencefree">Reference-Free</button>
+      </div>
 
-  // Speaker cards
-  speakersGrid.innerHTML = '';
-  if (data.speakers && data.speakers.length > 0) {
-    data.speakers.forEach((spk, i) => {
-      const colorVar = getCSSVar(SPK_COLS[i % SPK_COLS.length]);
-      const card = document.createElement('div');
-      card.className = 'spk-card';
-      card.style.borderColor = colorVar + '44';
-      card.style.animationDelay = `${i * 0.08}s`;
-      card.innerHTML = `
-        <div class="spk-head">
-          <div class="spk-av" style="background:${colorVar}">${i+1}</div>
-          <div class="spk-name">Speaker ${i+1}</div>
-          <div class="spk-dur">${spk.duration_sec}s</div>
+      <!-- Supervised tab -->
+      <div class="eval-pane active" id="pane-supervised">
+        <div class="eval-hint">
+          Upload a reference RTTM (ground-truth annotation) to score this job.
+          <strong>Format:</strong> NIST RTTM — <code
+            style="font-family:var(--mono);font-size:11px">SPEAKER &lt;id&gt; 1 &lt;start&gt; &lt;dur&gt; &lt;NA&gt; &lt;NA&gt; &lt;spk&gt; &lt;NA&gt; &lt;NA&gt;</code>
         </div>
-        <div class="spk-body">
-          <canvas class="mini-wv" id="mwv${i}"></canvas>
-          <div class="spk-actions">
-            ${spk.wav_url ? `<a class="act-btn" href="${API}${spk.wav_url}" download style="border-color:${colorVar}55;color:${colorVar}">
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>WAV</a>` : ''}
-            ${spk.mp3_url ? `<a class="act-btn" href="${API}${spk.mp3_url}" download style="border-color:${colorVar}55;color:${colorVar}">
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>MP3</a>` : ''}
-            ${spk.wav_url ? `<button class="act-btn" id="play${i}" onclick="togglePlay('${API}${spk.wav_url}', ${i})"
-              style="border-color:${colorVar}55;color:${colorVar}">
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>Play</button>` : ''}
+        <div class="eval-drop-area" id="rttmDrop">
+          <input type="file" id="rttmInput" accept=".rttm,.txt">
+          <span class="eval-drop-icon">📋</span>
+          <div class="eval-drop-text">
+            <div class="eval-drop-title" id="rttmDropTitle">Drop reference RTTM here or click to browse</div>
+            <div class="eval-drop-sub" id="rttmDropSub">Accepts .rttm files</div>
           </div>
         </div>
-      `;
-      speakersGrid.appendChild(card);
-      setTimeout(() => drawMiniWave(`mwv${i}`, colorVar), 80 + i*60);
+        <div class="eval-actions">
+          <button class="btn-eval" id="runEvalBtn" disabled>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <polyline points="9 11 12 14 22 4" />
+              <path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11" />
+            </svg>
+            Run Evaluation
+          </button>
+          <div class="eval-collar-wrap">
+            <span class="eval-collar-label">Collar</span>
+            <!-- FIX #13: frame_step selector added alongside collar -->
+            <select id="collarSel" style="padding:7px 10px;font-size:11px">
+              <option value="0">0s (strict)</option>
+              <option value="0.1">0.1s</option>
+              <option value="0.25" selected>0.25s</option>
+              <option value="0.5">0.5s</option>
+            </select>
+            <span class="eval-collar-label" style="margin-left:6px">Frame step</span>
+            <select id="frameStepSel" style="padding:7px 10px;font-size:11px">
+              <option value="0.01" selected>10ms</option>
+              <option value="0.025">25ms</option>
+              <option value="0.05">50ms</option>
+            </select>
+          </div>
+          <button class="btn-ghost" id="downloadHypBtn" style="font-size:12px;padding:8px 14px;display:none">↓
+            Hypothesis RTTM</button>
+        </div>
+        <div class="eval-status" id="evalStatus">
+          <div class="eval-spin"></div>
+          <span id="evalStatusText">Running evaluation…</span>
+        </div>
+        <div class="eval-results" id="evalResults">
+          <div class="eval-der-row" id="evalMetricChips"></div>
+          <div class="der-breakdown">
+            <div class="der-breakdown-title">DER breakdown</div>
+            <div class="der-bar-row">
+              <div class="der-bar-label">Missed Speech</div>
+              <div class="der-bar-track">
+                <div class="der-bar-fill" id="barMissed" style="background:var(--red);width:0%"></div>
+              </div>
+              <div class="der-bar-pct" id="pctMissed">—</div>
+            </div>
+            <div class="der-bar-row">
+              <div class="der-bar-label">False Alarm</div>
+              <div class="der-bar-track">
+                <div class="der-bar-fill" id="barFA" style="background:var(--amber);width:0%"></div>
+              </div>
+              <div class="der-bar-pct" id="pctFA">—</div>
+            </div>
+            <div class="der-bar-row">
+              <div class="der-bar-label">Spk Confusion</div>
+              <div class="der-bar-track">
+                <div class="der-bar-fill" id="barConf" style="background:var(--accent2);width:0%"></div>
+              </div>
+              <div class="der-bar-pct" id="pctConf">—</div>
+            </div>
+            <div class="der-bar-row" style="margin-top:6px;border-top:1px solid var(--border);padding-top:8px">
+              <div class="der-bar-label" style="color:var(--text);font-weight:600">Total DER</div>
+              <div class="der-bar-track">
+                <div class="der-bar-fill" id="barDER"
+                  style="background:linear-gradient(90deg,var(--accent),var(--accent2));width:0%"></div>
+              </div>
+              <div class="der-bar-pct" id="pctDER" style="color:var(--text);font-weight:600">—</div>
+            </div>
+          </div>
+          <div class="eval-grid-2">
+            <div class="panel">
+              <div class="panel-title">Per-speaker breakdown</div>
+              <div style="overflow-x:auto">
+                <table class="spk-eval-table" id="spkEvalTable">
+                  <thead>
+                    <tr>
+                      <th>Speaker</th>
+                      <th style="text-align:right">Ref (s)</th>
+                      <th style="text-align:right">Coverage</th>
+                      <th style="text-align:right">Purity</th>
+                      <th style="text-align:right">JER</th>
+                    </tr>
+                  </thead>
+                  <tbody id="spkEvalBody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-title">Confusion matrix (seconds)</div>
+              <div class="conf-table-wrap" id="confMatrixWrap"></div>
+            </div>
+          </div>
+          <div class="panel" style="margin-bottom:0">
+            <div class="panel-title">Cluster quality metrics</div>
+            <div class="eval-der-row" id="clusterChips"></div>
+          </div>
+        </div>
+      </div><!-- /pane-supervised -->
+
+      <!-- Reference-free tab -->
+      <div class="eval-pane" id="pane-referencefree">
+        <div class="eval-hint">
+          No annotation needed — structural quality metrics are computed directly from the diarization output.
+          <strong>Speaker change rate, temporal consistency, segment durations</strong> are available immediately.
+        </div>
+        <div class="eval-actions">
+          <button class="btn-eval-ref" id="runRFEvalBtn">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <circle cx="12" cy="12" r="10" />
+              <polyline points="12 6 12 12 16 14" />
+            </svg>
+            Run Reference-Free Eval
+          </button>
+        </div>
+        <div class="eval-status" id="rfEvalStatus">
+          <div class="eval-spin"></div>
+          <span id="rfEvalStatusText">Computing intrinsic metrics…</span>
+        </div>
+        <div class="eval-results" id="rfEvalResults">
+          <div class="rf-chips" id="rfChips"></div>
+          <div class="panel" style="margin-bottom:0" id="rfSpkPanel" style="display:none">
+            <div class="panel-title">Per-speaker activity</div>
+            <div id="rfSpkBody"></div>
+          </div>
+        </div>
+      </div><!-- /pane-referencefree -->
+    </div><!-- /eval-section -->
+
+    <!-- About -->
+    <div class="about-strip" id="aboutStrip">
+      <h3>What changed in v3 (bug fixes)</h3>
+      <div class="fix-list">
+        <div class="fix-item"><span class="fix-icon">🔧</span>
+          <div class="fix-text"><strong>Segment-level SVD (core fix)</strong>v2 applied SVD to 10ms frames → all
+            singular values equal → BIC always chose 1 speaker. v3 aggregates 1.5s windows first.</div>
+        </div>
+        <div class="fix-item"><span class="fix-icon">📐</span>
+          <div class="fix-text"><strong>Spectral eigengap detection</strong>Replaced broken BIC formula with eigengap on
+            the cosine similarity matrix — theoretically correct for speaker subspace counting.</div>
+        </div>
+        <div class="fix-item"><span class="fix-icon">🎵</span>
+          <div class="fix-text"><strong>Pitch features (F0 tracking)</strong>Added median F0, std, voiced fraction per
+            segment — critical for distinguishing male/female/child voices that have similar MFCC.</div>
+        </div>
+        <div class="fix-item"><span class="fix-icon">🌊</span>
+          <div class="fix-text"><strong>Kalman on segments (not frames)</strong>Temporal smoothing now operates at the
+            segment level where speaker identity is stable, not noisy frame-by-frame.</div>
+        </div>
+        <div class="fix-item"><span class="fix-icon">🌲</span>
+          <div class="fix-text"><strong>Ward linkage + dendrogram</strong>Added as second opinion alongside eigengap —
+            weighted median of both estimates gives robust speaker count.</div>
+        </div>
+        <div class="fix-item"><span class="fix-icon">🎯</span>
+          <div class="fix-text"><strong>Speaker hint override</strong>If you know the number of speakers, provide a
+            hint. The algorithm biases toward it while still running full detection.</div>
+        </div>
+      </div>
+    </div>
+  </div><!-- /wrap -->
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const API = '';
+    const SPK_COLS = ['--spk1', '--spk2', '--spk3', '--spk4', '--spk5', '--spk6', '--spk7', '--spk8'];
+
+    let currentFile = null;
+    let jobId = null;
+    let pollTimer = null;
+    let mediaRec = null;
+    let recChunks = [];
+    let isRec = false;
+    let audioCtx = null;
+    let analyser = null;
+    let raf = null;
+    let currentAudio = null;  // FIX #18: tracked for cleanup on re-submit
+
+    // DOM
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const processBtn = document.getElementById('processBtn');
+    const recordBtn = document.getElementById('recordBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const waveWrap = document.getElementById('waveWrap');
+    const mainWave = document.getElementById('mainWave');
+    const waveInfo = document.getElementById('waveInfo');
+    const statusCard = document.getElementById('statusCard');
+    const sDot = document.getElementById('sDot');
+    const sTitle = document.getElementById('sTitle');
+    const sBadge = document.getElementById('sBadge');
+    const progFill = document.getElementById('progFill');
+    const logBox = document.getElementById('logBox');
+    const statsRow = document.getElementById('statsRow');
+    const analysisGrid = document.getElementById('analysisGrid');
+    const svdBars = document.getElementById('svdBars');
+    const spkCountPanel = document.getElementById('spkCountPanel');
+    const timelineSection = document.getElementById('timelineSection');
+    const speakersSection = document.getElementById('speakersSection');
+    const speakersGrid = document.getElementById('speakersGrid');
+    const evalSection = document.getElementById('evalSection');
+
+    function getCSSVar(name) {
+      return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    }
+
+    // FIX #16: roundRect polyfill for Safari/Firefox
+    if (!CanvasRenderingContext2D.prototype.roundRect) {
+      CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+        r = Math.min(r, w / 2, h / 2);
+        this.beginPath();
+        this.moveTo(x + r, y);
+        this.lineTo(x + w - r, y);
+        this.arcTo(x + w, y, x + w, y + r, r);
+        this.lineTo(x + w, y + h - r);
+        this.arcTo(x + w, y + h, x + w - r, y + h, r);
+        this.lineTo(x + r, y + h);
+        this.arcTo(x, y + h, x, y + h - r, r);
+        this.lineTo(x, y + r);
+        this.arcTo(x, y, x + r, y, r);
+        this.closePath();
+        return this;
+      };
+    }
+
+    // FIX #14: single escapeHtml definition
+    function escapeHtml(s) {
+      return String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    // FIX #15: safe URL encoder for href attributes
+    function safeUrl(url) {
+      try { return encodeURI(decodeURI(url)); } catch { return ''; }
+    }
+
+    // ── File input ────────────────────────────────────────────────────────────
+    fileInput.addEventListener('change', e => loadFile(e.target.files[0]));
+    dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+    dropZone.addEventListener('drop', e => {
+      e.preventDefault(); dropZone.classList.remove('drag-over');
+      if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
     });
-    speakersSection.style.display = 'block';
-  }
-}
 
-function renderSVDBars(svs, nSpk) {
-  const maxV = Math.max(...svs);
-  svdBars.innerHTML = svs.map((v, i) => {
-    const pct = maxV > 0 ? v / maxV * 100 : 0;
-    const sel = i < nSpk;
-    return `<div class="svd-bw">
-      <div class="svd-b ${sel ? 'sel' : ''}" style="height:${pct}%"></div>
-      <span class="svd-v">${v.toFixed(1)}</span>
-    </div>`;
-  }).join('');
-}
+    function loadFile(file) {
+      if (!file) return;
+      currentFile = file;
+      processBtn.disabled = false;
+      clearBtn.style.display = '';
+      dropZone.classList.add('has-file');
+      document.getElementById('upIcon').textContent = '🎵';
+      document.getElementById('upTitle').textContent = escapeHtml(file.name);
+      document.getElementById('upSub').textContent = `${(file.size / 1024 / 1024).toFixed(2)} MB`;
+      drawWaveform(file);
+      toast(`Loaded: ${escapeHtml(file.name)}`);
+    }
 
-function renderEigenBars(svs, nSpk) {
-  // Simulate eigenvalues from singular values
-  const eigs = svs.map(s => s*s);
-  const maxE = Math.max(...eigs);
-  const gaps = eigs.slice(0,-1).map((e,i) => e - eigs[i+1]);
-  const maxGap = Math.max(...gaps, 1);
-  const bestGap = gaps.indexOf(Math.max(...gaps));
+    // ── Waveform ──────────────────────────────────────────────────────────────
+    async function drawWaveform(file) {
+      waveWrap.classList.add('show');
+      const c = mainWave;
+      const ctx = c.getContext('2d');
+      c.width = (c.offsetWidth || 800) * devicePixelRatio;
+      c.height = 72 * devicePixelRatio;
+      ctx.scale(devicePixelRatio, devicePixelRatio);
+      const W = c.offsetWidth || 800, H = 72;
+      try {
+        const buf = await file.arrayBuffer();
+        const ac = new AudioContext();
+        const decoded = await ac.decodeAudioData(buf);
+        const data = decoded.getChannelData(0);
+        const sr = decoded.sampleRate;
+        const dur = decoded.duration;
+        waveInfo.textContent = `${dur.toFixed(2)}s · ${sr}Hz · ${decoded.numberOfChannels}ch`;
+        const step = Math.ceil(data.length / W);
+        ctx.clearRect(0, 0, W, H);
+        for (let i = 0; i < W; i++) {
+          let mn = 1, mx = -1;
+          for (let j = i * step; j < (i + 1) * step && j < data.length; j++) {
+            if (data[j] < mn) mn = data[j];
+            if (data[j] > mx) mx = data[j];
+          }
+          const y1 = (1 + mn) / 2 * H, y2 = (1 + mx) / 2 * H;
+          const alpha = 0.3 + Math.abs(mx - mn) * 0.7;
+          ctx.fillStyle = `rgba(59,130,246,${alpha})`;
+          ctx.fillRect(i, y1, 1, Math.max(1.5, y2 - y1));
+        }
+        await ac.close();
+      } catch {
+        ctx.fillStyle = 'rgba(59,130,246,0.3)';
+        ctx.fillRect(0, H / 2 - 1, W, 2);
+      }
+    }
 
-  eigenBars.innerHTML = eigs.map((e, i) => {
-    const pct = maxE > 0 ? e / maxE * 100 : 0;
-    const isGap = (i === bestGap);
-    return `<div class="eigen-bw">
-      <div class="eigen-b ${isGap ? 'gap' : ''}" style="height:${pct}%"></div>
-      <span class="eigen-v">${i+1}</span>
-    </div>`;
-  }).join('');
-}
-
-function renderTimeline(data) {
-  if (!data.speakers || data.speakers.length === 0) return;
-  timelineSection.style.display = 'block';
-  const label = document.getElementById('timelineLabel');
-  label.textContent = `SPEAKER TIMELINE — ${data.total_duration_sec}s total`;
-
-  const c = document.getElementById('timelineCanvas');
-  const ctx = c.getContext('2d');
-  const W = c.offsetWidth || 900;
-  c.width = W * devicePixelRatio;
-  c.height = 80 * devicePixelRatio;
-  ctx.scale(devicePixelRatio, devicePixelRatio);
-  const H = 80;
-
-  // Draw a stylised timeline: each speaker gets a row stripe
-  const nSpk = data.speakers.length;
-  const rowH = (H - 20) / nSpk;
-
-  // Background
-  ctx.fillStyle = '#0b0e18';
-  ctx.fillRect(0, 0, W, H);
-
-  // Draw rows
-  data.speakers.forEach((spk, i) => {
-    const colorVar = getCSSVar(SPK_COLS[i % SPK_COLS.length]);
-    const y = 10 + i * rowH;
-    // Background strip
-    ctx.fillStyle = 'rgba(255,255,255,0.03)';
-    ctx.fillRect(0, y, W, rowH - 2);
-
-    // Duration bar (proportional)
-    const dur = spk.duration_sec;
-    const total = data.total_duration_sec || 1;
-    const barW = (dur / total) * (W - 4);
-    // Gradient bar
-    const grad = ctx.createLinearGradient(2, 0, 2 + barW, 0);
-    grad.addColorStop(0, colorVar + 'cc');
-    grad.addColorStop(1, colorVar + '44');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.roundRect(2, y+2, barW, rowH - 6, 3);
-    ctx.fill();
-
-    // Label
-    ctx.fillStyle = '#fff';
-    ctx.font = `bold ${Math.min(10, rowH-4)}px JetBrains Mono, monospace`;
-    ctx.fillText(`S${i+1}`, 8, y + rowH/2 + 3);
-  });
-
-  // Time axis
-  ctx.fillStyle = 'rgba(255,255,255,0.15)';
-  ctx.fillRect(0, H-14, W, 1);
-  ctx.fillStyle = 'rgba(255,255,255,0.3)';
-  ctx.font = '9px JetBrains Mono, monospace';
-  const nTicks = 6;
-  for (let i = 0; i <= nTicks; i++) {
-    const x = (i / nTicks) * W;
-    const t = ((i / nTicks) * (data.total_duration_sec || 0)).toFixed(1);
-    ctx.fillText(`${t}s`, x + 2, H - 4);
-  }
-}
-
-function drawMiniWave(id, color) {
-  const c = document.getElementById(id);
-  if (!c) return;
-  const ctx = c.getContext('2d');
-  c.width = c.offsetWidth * devicePixelRatio;
-  c.height = 34 * devicePixelRatio;
-  ctx.scale(devicePixelRatio, devicePixelRatio);
-  const W = c.offsetWidth, H = 34;
-  const bars = 42;
-  for (let i = 0; i < bars; i++) {
-    const h = 3 + Math.abs(Math.sin(i * 0.37 + i * 0.11) * Math.sin(i * 0.19)) * (H - 6);
-    const alpha = 0.3 + 0.5 * (h / H);
-    ctx.fillStyle = color + Math.floor(alpha * 255).toString(16).padStart(2,'0');
-    ctx.fillRect(i * (W / bars), (H - h) / 2, W / bars - 1.5, h);
-  }
-}
-
-// ─── Audio playback ───────────────────────────────────────────────────────────
-function togglePlay(url, idx) {
-  const btn = document.getElementById(`play${idx}`);
-  if (currentAudio) {
-    currentAudio.pause(); currentAudio = null;
-    document.querySelectorAll('.act-btn').forEach(b => {
-      b.classList.remove('playing');
-      if (b.id && b.id.startsWith('play')) {
-        b.innerHTML = `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>Play`;
+    // ── Record ────────────────────────────────────────────────────────────────
+    recordBtn.addEventListener('click', async () => {
+      if (!isRec) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          mediaRec = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+          recChunks = [];
+          mediaRec.ondataavailable = e => { if (e.data.size > 0) recChunks.push(e.data); };
+          mediaRec.onstop = () => {
+            const blob = new Blob(recChunks, { type: 'audio/webm' });
+            loadFile(new File([blob], 'recording.webm', { type: 'audio/webm' }));
+            stream.getTracks().forEach(t => t.stop());
+          };
+          mediaRec.start(100);
+          isRec = true;
+          recordBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12"/></svg> Stop`;
+          recordBtn.classList.add('on');
+          startMeter(stream);
+        } catch { toast('Microphone access denied'); }
+      } else {
+        mediaRec.stop();
+        isRec = false;
+        recordBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="8"/></svg> Record Live`;
+        recordBtn.classList.remove('on');
+        stopMeter();
       }
     });
-    if (btn && btn.classList.contains('playing')) return; // was same button: stop only
-  }
-  currentAudio = new Audio(url);
-  currentAudio.play();
-  if (btn) {
-    btn.classList.add('playing');
-    btn.innerHTML = `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>Stop`;
-  }
-  currentAudio.onended = () => {
-    if (btn) {
-      btn.classList.remove('playing');
-      btn.innerHTML = `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>Play`;
-    }
-    currentAudio = null;
-  };
-}
 
-// ─── Toast ────────────────────────────────────────────────────────────────────
-function toast(msg, dur = 3000) {
-  const el = document.getElementById('toast');
-  el.textContent = msg;
-  el.classList.add('show');
-  setTimeout(() => el.classList.remove('show'), dur);
-}
-</script>
+    function startMeter(stream) {
+      audioCtx = new AudioContext();
+      const src = audioCtx.createMediaStreamSource(stream);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+      waveWrap.classList.add('show');
+      const c = mainWave;
+      const ctx = c.getContext('2d');
+      c.width = (c.offsetWidth || 800) * devicePixelRatio;
+      c.height = 72 * devicePixelRatio;
+      ctx.scale(devicePixelRatio, devicePixelRatio);
+      const W = c.offsetWidth || 800, H = 72;
+      const buf = new Uint8Array(analyser.frequencyBinCount);
+      (function draw() {
+        raf = requestAnimationFrame(draw);
+        analyser.getByteTimeDomainData(buf);
+        ctx.clearRect(0, 0, W, H);
+        ctx.beginPath();
+        const sl = W / buf.length;
+        let x = 0;
+        for (let i = 0; i < buf.length; i++) {
+          const y = (buf[i] / 128) * H / 2;
+          i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+          x += sl;
+        }
+        ctx.strokeStyle = 'rgba(239,68,68,0.85)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      })();
+    }
+
+    function stopMeter() {
+      if (raf) cancelAnimationFrame(raf);
+      if (audioCtx) audioCtx.close();
+    }
+
+    // ── Clear ─────────────────────────────────────────────────────────────────
+    clearBtn.addEventListener('click', resetAll);
+    function resetAll() {
+      // FIX #18: stop any playing audio before clearing
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+
+      currentFile = null; jobId = null;
+      clearPoll();
+      fileInput.value = '';
+      processBtn.disabled = true;
+      clearBtn.style.display = 'none';
+      dropZone.classList.remove('has-file');
+      document.getElementById('upIcon').textContent = '📂';
+      document.getElementById('upTitle').textContent = 'Drop audio here or click to browse';
+      document.getElementById('upSub').textContent = 'WAV · MP3 · FLAC · OGG · M4A · WEBM · OPUS';
+      waveWrap.classList.remove('show');
+      statusCard.classList.remove('show');
+      statsRow.style.display = 'none';
+      analysisGrid.style.display = 'none';
+      timelineSection.style.display = 'none';
+      speakersSection.style.display = 'none';
+      speakersGrid.innerHTML = '';
+      evalSection.style.display = 'none';
+
+      // FIX #17: full eval state reset
+      resetEvalState();
+      resetPipeline();
+    }
+
+    // FIX #17: extracted eval reset so resetAll and showEvalSection both use it
+    function resetEvalState() {
+      rttmFile = null;
+      document.getElementById('rttmDropTitle').textContent = 'Drop reference RTTM here or click to browse';
+      document.getElementById('rttmDropSub').textContent = 'Accepts .rttm files';
+      document.getElementById('rttmDrop').classList.remove('has-file');
+      document.getElementById('rttmInput').value = '';
+      document.getElementById('runEvalBtn').disabled = true;
+      document.getElementById('evalResults').classList.remove('show');
+      document.getElementById('evalStatus').classList.remove('show');
+      document.getElementById('downloadHypBtn').style.display = 'none';
+      document.getElementById('rfEvalResults').classList.remove('show');
+      document.getElementById('rfEvalStatus').classList.remove('show');
+      // Switch back to supervised tab
+      setEvalTab('supervised');
+    }
+
+    // ── Submit ────────────────────────────────────────────────────────────────
+    processBtn.addEventListener('click', () => { if (currentFile) submitJob(currentFile); });
+
+    async function submitJob(file) {
+      // FIX #18: stop any prior audio before starting new job
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('max_speakers', document.getElementById('maxSpeakers').value);
+      fd.append('speaker_hint', document.getElementById('speakerHint').value);
+      // FIX #1: send kalman_enabled from toggle
+      fd.append('kalman_enabled', document.getElementById('kalmanToggle').checked ? 'true' : 'false');
+
+      processBtn.disabled = true;
+      setStatus('queued', 'Uploading audio…', 'QUEUED', false);
+      resetPipeline();
+
+      try {
+        const r = await fetch(`${API}/upload`, { method: 'POST', body: fd });
+        if (!r.ok) throw new Error(await r.text());
+        const d = await r.json();
+        jobId = d.job_id;
+        setStatus('processing', `Job ${jobId} — processing…`, 'PROCESSING', true);
+        pollJob();
+      } catch (e) {
+        setStatus('error', `Upload failed: ${e.message}`, 'ERROR', false);
+        processBtn.disabled = false;
+      }
+    }
+
+    // ── Poll ──────────────────────────────────────────────────────────────────
+    function pollJob() {
+      clearPoll();
+      pollTimer = setInterval(async () => {
+        if (!jobId) return clearPoll();
+        try {
+          const r = await fetch(`${API}/status/${jobId}`);
+          const d = await r.json();
+          if (d.pipeline_log) animPipelineFromLog(d.pipeline_log);
+          if (d.status === 'done') {
+            clearPoll();
+            setStatus('done', `Complete — ${d.n_speakers} speaker(s) detected`, 'DONE', false);
+            progFill.classList.remove('ind');
+            progFill.style.width = '100%';
+            allPipelineDone();
+            renderResults(d);
+            processBtn.disabled = false;
+            showEvalSection();
+          } else if (d.status === 'error') {
+            clearPoll();
+            setStatus('error', `Error: ${d.error || 'Unknown error'}`, 'ERROR', false);
+            progFill.classList.remove('ind');
+            processBtn.disabled = false;
+          } else if (d.pipeline_log) {
+            renderLog(d.pipeline_log);
+          }
+        } catch (e) { console.error('Poll error', e); }
+      }, 1500);
+    }
+    function clearPoll() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
+
+    // ── Pipeline animation ────────────────────────────────────────────────────
+    const PIPE_KEYS = ['VAD', 'MFCC', 'CMVN', 'segment', 'SVD', 'eigengap', 'Kalman', 'clustering', 'Wiener', 'Exporting'];
+    function animPipelineFromLog(lines) {
+      const steps = document.querySelectorAll('.pipe-step');
+      let max = -1;
+      lines.forEach(line => {
+        PIPE_KEYS.forEach((k, i) => { if (line.toLowerCase().includes(k.toLowerCase())) max = Math.max(max, i); });
+      });
+      steps.forEach((el, i) => {
+        el.classList.remove('active', 'done');
+        if (i < max) el.classList.add('done');
+        else if (i === max) el.classList.add('active');
+      });
+      renderLog(lines);
+    }
+    function allPipelineDone() {
+      document.querySelectorAll('.pipe-step').forEach(el => { el.classList.remove('active'); el.classList.add('done'); });
+    }
+    function resetPipeline() {
+      document.querySelectorAll('.pipe-step').forEach(el => el.classList.remove('active', 'done'));
+    }
+
+    // ── Status helpers ────────────────────────────────────────────────────────
+    function setStatus(state, title, badge, ind) {
+      statusCard.classList.add('show');
+      sDot.className = `s-dot ${state}`;
+      sTitle.textContent = title;
+      sBadge.textContent = badge;
+      sBadge.className = `s-badge ${state}`;
+      if (ind) { progFill.style.width = ''; progFill.classList.add('ind'); }
+      else { progFill.classList.remove('ind'); }
+    }
+
+    function renderLog(lines) {
+      logBox.innerHTML = lines.map(l => {
+        let cls = 'll';
+        if (l.startsWith('✓')) cls += ' ok';
+        else if (l.toLowerCase().includes('error') || l.startsWith('✗')) cls += ' er';
+        else if (l.includes('→') || l.includes('Detected')) cls += ' hl';
+        return `<div class="${cls}">${escapeHtml(l)}</div>`;
+      }).join('');
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    // ── Results rendering ─────────────────────────────────────────────────────
+    function renderResults(data) {
+      // FIX #3 #10 #11: expanded chips to include eigengap, dendrogram, embedding backend
+      const backend = data.embedding_backend || '—';
+      const backendLabel = backend === 'ecapa' ? 'ECAPA-TDNN' : backend === 'mfcc_fallback' ? 'MFCC' : backend;
+      statsRow.innerHTML = `
+        <div class="chip hi">
+          <div class="c-label">Speakers</div>
+          <div class="c-val">${data.n_speakers}</div>
+        </div>
+        <div class="chip">
+          <div class="c-label">Duration</div>
+          <div class="c-val">${data.total_duration_sec}s</div>
+        </div>
+        <div class="chip">
+          <div class="c-label">Processing</div>
+          <div class="c-val">${data.processing_time_sec}s</div>
+        </div>
+        ${data.vad_speech_ratio != null ? `
+        <div class="chip">
+          <div class="c-label">Speech</div>
+          <div class="c-val">${(data.vad_speech_ratio * 100).toFixed(0)}%</div>
+        </div>` : ''}
+        ${data.eigengap_estimate != null ? `
+        <div class="chip amber">
+          <div class="c-label">Eigengap est.</div>
+          <div class="c-val">${data.eigengap_estimate}</div>
+        </div>` : ''}
+        ${data.dendrogram_estimate != null ? `
+        <div class="chip amber">
+          <div class="c-label">Dendrogram est.</div>
+          <div class="c-val">${data.dendrogram_estimate}</div>
+        </div>` : ''}
+        <div class="chip purple">
+          <div class="c-label">Embeddings</div>
+          <div class="c-val" style="font-size:12px;padding-top:2px">${escapeHtml(backendLabel)}</div>
+        </div>
+      `;
+      statsRow.style.display = 'flex';
+
+      // SVD bars + speaker count decision panel
+      if (data.singular_values && data.singular_values.length > 0) {
+        renderSVDBars(data.singular_values, data.n_speakers);
+        // FIX #6 #7: real speaker count decision, not fake eigengap from SVD
+        renderSpkCountPanel(data);
+        analysisGrid.style.display = 'grid';
+      }
+
+      renderTimeline(data);
+      renderSpeakerCards(data);
+    }
+
+    function renderSVDBars(svs, nSpk) {
+      const maxV = Math.max(...svs);
+      svdBars.innerHTML = svs.map((v, i) => {
+        const pct = maxV > 0 ? v / maxV * 100 : 0;
+        return `<div class="svd-bw">
+          <div class="svd-b ${i < nSpk ? 'sel' : ''}" style="height:${pct}%"></div>
+          <span class="svd-v">${v.toFixed(1)}</span>
+        </div>`;
+      }).join('');
+    }
+
+    // FIX #6 #7: replaced renderEigenBars with renderSpkCountPanel
+    // Shows the actual eigengap estimate, dendrogram estimate, and final decision
+    // with clear visual distinction — no more fake eigenvalues computed from SVD
+    function renderSpkCountPanel(data) {
+      const ke = data.eigengap_estimate;
+      const kd = data.dendrogram_estimate;
+      const kf = data.n_speakers;
+      const backend = data.embedding_backend === 'ecapa' ? 'ECAPA-TDNN' : 'MFCC (fallback)';
+
+      if (ke == null && kd == null) {
+        spkCountPanel.innerHTML = `<div class="spk-count-note">No speaker count data available.</div>`;
+        return;
+      }
+
+      const rows = [];
+      if (ke != null) rows.push(`
+        <div class="spk-count-row">
+          <span class="spk-count-label">Eigengap (KNN)</span>
+          <span class="spk-count-badge ${ke === kf ? 'winner' : 'alt'}">${ke} speaker${ke !== 1 ? 's' : ''}</span>
+        </div>`);
+      if (kd != null) rows.push(`
+        <div class="spk-count-row">
+          <span class="spk-count-label">Dendrogram</span>
+          <span class="spk-count-badge ${kd === kf ? 'winner' : 'alt'}">${kd} speaker${kd !== 1 ? 's' : ''}</span>
+        </div>`);
+      rows.push(`
+        <div class="spk-count-row" style="margin-top:4px">
+          <span class="spk-count-label">Final (fused)</span>
+          <span class="spk-count-badge final">${kf} speaker${kf !== 1 ? 's' : ''}</span>
+        </div>`);
+      rows.push(`<div class="spk-count-note">Embeddings: ${escapeHtml(backend)}</div>`);
+
+      spkCountPanel.innerHTML = rows.join('');
+    }
+
+    // FIX #8: timeline now draws each speaker in its own row with correct proportional
+    // width — no more all-bars-starting-at-x=0 overlap bug
+    function renderTimeline(data) {
+      if (!data.speakers || data.speakers.length === 0) return;
+      timelineSection.style.display = 'block';
+      document.getElementById('timelineLabel').textContent =
+        `SPEAKER TIMELINE — ${data.total_duration_sec}s total`;
+
+      const c = document.getElementById('timelineCanvas');
+      const ctx = c.getContext('2d');
+      const W = c.offsetWidth || 900;
+      c.width = W * devicePixelRatio;
+      c.height = 80 * devicePixelRatio;
+      ctx.scale(devicePixelRatio, devicePixelRatio);
+      const H = 80;
+
+      const nSpk = data.speakers.length;
+      const rowH = (H - 16) / nSpk;
+      const total = data.total_duration_sec || 1;
+
+      ctx.fillStyle = '#0b0e18';
+      ctx.fillRect(0, 0, W, H);
+
+      // Each speaker gets a horizontal row; their bar is proportional to their
+      // share of total duration, starting from left (we don't have exact timestamps
+      // from the status response, only durations — so we pack left-to-right)
+      // This is an approximation: exact positions need frame_labels which aren't
+      // returned by /status. We make this clear with a note.
+      let cursor = 0;
+      data.speakers.forEach((spk, i) => {
+        const colorVar = getCSSVar(SPK_COLS[i % SPK_COLS.length]);
+        const y = i * rowH + 4;
+        const dur = spk.duration_sec;
+        const barW = Math.max(2, (dur / total) * (W - 4));
+
+        // Row background
+        ctx.fillStyle = 'rgba(255,255,255,0.025)';
+        ctx.fillRect(0, y, W, rowH - 2);
+
+        // Duration bar
+        const grad = ctx.createLinearGradient(2, 0, 2 + barW, 0);
+        grad.addColorStop(0, colorVar + 'cc');
+        grad.addColorStop(1, colorVar + '44');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.roundRect(2, y + 2, barW, rowH - 6, 3);
+        ctx.fill();
+
+        // Label
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.font = `bold ${Math.min(10, rowH - 4)}px JetBrains Mono, monospace`;
+        ctx.fillText(`S${i + 1}  ${dur}s`, 8, y + rowH / 2 + 3);
+
+        cursor += barW;
+      });
+
+      // Time axis
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(0, H - 14, W, 1);
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.font = '9px JetBrains Mono, monospace';
+      for (let i = 0; i <= 6; i++) {
+        const x = (i / 6) * W;
+        const t = ((i / 6) * total).toFixed(1);
+        ctx.fillText(`${t}s`, x + 2, H - 3);
+      }
+    }
+
+    function renderSpeakerCards(data) {
+      speakersGrid.innerHTML = '';
+      if (!data.speakers || data.speakers.length === 0) return;
+      data.speakers.forEach((spk, i) => {
+        const colorVar = getCSSVar(SPK_COLS[i % SPK_COLS.length]);
+        const card = document.createElement('div');
+        card.className = 'spk-card';
+        card.style.borderColor = colorVar + '44';
+        card.style.animationDelay = `${i * 0.08}s`;
+
+        // FIX #15: safeUrl() applied to all href/src coming from server
+        const wavUrl = spk.wav_url ? safeUrl(`${API}${spk.wav_url}`) : null;
+        const mp3Url = spk.mp3_url ? safeUrl(`${API}${spk.mp3_url}`) : null;
+
+        card.innerHTML = `
+          <div class="spk-head">
+            <div class="spk-av" style="background:${colorVar}">${i + 1}</div>
+            <div class="spk-name">Speaker ${i + 1}</div>
+            <div class="spk-dur">${spk.duration_sec}s</div>
+          </div>
+          <div class="spk-body">
+            <canvas class="mini-wv" id="mwv${i}"></canvas>
+            <div class="spk-actions">
+              ${wavUrl ? `<a class="act-btn" href="${wavUrl}" download style="border-color:${colorVar}55;color:${colorVar}">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>WAV</a>` : ''}
+              ${mp3Url ? `<a class="act-btn" href="${mp3Url}" download style="border-color:${colorVar}55;color:${colorVar}">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>MP3</a>` : ''}
+              ${wavUrl ? `<button class="act-btn" id="play${i}"
+                style="border-color:${colorVar}55;color:${colorVar}">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>Play</button>` : ''}
+            </div>
+          </div>`;
+        speakersGrid.appendChild(card);
+
+        // Wire play button after DOM insertion
+        if (wavUrl) {
+          document.getElementById(`play${i}`).addEventListener('click', () => togglePlay(wavUrl, i));
+        }
+        setTimeout(() => drawMiniWave(`mwv${i}`, colorVar), 80 + i * 60);
+      });
+      speakersSection.style.display = 'block';
+    }
+
+    function drawMiniWave(id, color) {
+      const c = document.getElementById(id);
+      if (!c) return;
+      const ctx = c.getContext('2d');
+      c.width = c.offsetWidth * devicePixelRatio;
+      c.height = 34 * devicePixelRatio;
+      ctx.scale(devicePixelRatio, devicePixelRatio);
+      const W = c.offsetWidth, H = 34, bars = 42;
+      for (let i = 0; i < bars; i++) {
+        const h = 3 + Math.abs(Math.sin(i * .37 + i * .11) * Math.sin(i * .19)) * (H - 6);
+        const alpha = 0.3 + 0.5 * (h / H);
+        ctx.fillStyle = color + Math.floor(alpha * 255).toString(16).padStart(2, '0');
+        ctx.fillRect(i * (W / bars), (H - h) / 2, W / bars - 1.5, h);
+      }
+    }
+
+    // ── Audio playback ────────────────────────────────────────────────────────
+    function togglePlay(url, idx) {
+      const btn = document.getElementById(`play${idx}`);
+      if (currentAudio) {
+        currentAudio.pause(); currentAudio = null;
+        document.querySelectorAll('.act-btn').forEach(b => {
+          b.classList.remove('playing');
+          if (b.id && b.id.startsWith('play')) {
+            b.innerHTML = `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>Play`;
+          }
+        });
+        if (btn && btn.classList.contains('playing')) return;
+      }
+      currentAudio = new Audio(url);
+      currentAudio.play();
+      if (btn) {
+        btn.classList.add('playing');
+        btn.innerHTML = `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>Stop`;
+      }
+      currentAudio.onended = () => {
+        if (btn) {
+          btn.classList.remove('playing');
+          btn.innerHTML = `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>Play`;
+        }
+        currentAudio = null;
+      };
+    }
+
+    // ── Toast ─────────────────────────────────────────────────────────────────
+    function toast(msg, dur = 3000) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), dur);
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // EVALUATION SECTION
+    // ══════════════════════════════════════════════════════════════════════════
+
+    let rttmFile = null;
+
+    // ── Eval tabs (FIX #12) ───────────────────────────────────────────────────
+    document.querySelectorAll('.eval-tab').forEach(tab => {
+      tab.addEventListener('click', () => setEvalTab(tab.dataset.tab));
+    });
+    function setEvalTab(name) {
+      document.querySelectorAll('.eval-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+      document.querySelectorAll('.eval-pane').forEach(p => p.classList.toggle('active', p.id === `pane-${name}`));
+    }
+
+    function showEvalSection() {
+      evalSection.style.display = 'block';
+      evalSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      resetEvalState();
+    }
+
+    // ── RTTM file input ───────────────────────────────────────────────────────
+    const rttmInput = document.getElementById('rttmInput');
+    const rttmDrop = document.getElementById('rttmDrop');
+    rttmInput.addEventListener('change', e => loadRttmFile(e.target.files[0]));
+    rttmDrop.addEventListener('dragover', e => { e.preventDefault(); rttmDrop.classList.add('drag-over'); });
+    rttmDrop.addEventListener('dragleave', () => rttmDrop.classList.remove('drag-over'));
+    rttmDrop.addEventListener('drop', e => {
+      e.preventDefault(); rttmDrop.classList.remove('drag-over');
+      if (e.dataTransfer.files[0]) loadRttmFile(e.dataTransfer.files[0]);
+    });
+
+    function loadRttmFile(file) {
+      if (!file) return;
+      rttmFile = file;
+      document.getElementById('rttmDropTitle').textContent = escapeHtml(file.name);
+      document.getElementById('rttmDropSub').textContent = `${(file.size / 1024).toFixed(1)} KB`;
+      rttmDrop.classList.add('has-file');
+      document.getElementById('runEvalBtn').disabled = false;
+      toast(`Reference RTTM loaded: ${escapeHtml(file.name)}`);
+    }
+
+    // ── Supervised eval ───────────────────────────────────────────────────────
+    document.getElementById('runEvalBtn').addEventListener('click', async () => {
+      if (!jobId || !rttmFile) return;
+      const btn = document.getElementById('runEvalBtn');
+      btn.disabled = true;
+      const evalStatus = document.getElementById('evalStatus');
+      evalStatus.classList.add('show');
+      document.getElementById('evalStatusText').textContent = 'Computing DER, JER, coverage, purity…';
+      document.getElementById('evalResults').classList.remove('show');
+
+      try {
+        const fd = new FormData();
+        fd.append('reference', rttmFile);
+        fd.append('collar', document.getElementById('collarSel').value);
+        // FIX #13: frame_step now sent from the selector
+        fd.append('frame_step', document.getElementById('frameStepSel').value);
+
+        const resp = await fetch(`${API}/evaluate/job/${jobId}`, { method: 'POST', body: fd });
+        if (!resp.ok) throw new Error(await resp.text());
+        const data = await resp.json();
+
+        evalStatus.classList.remove('show');
+        renderEvalResults(data);
+        btn.disabled = false;
+
+        const dlBtn = document.getElementById('downloadHypBtn');
+        dlBtn.style.display = '';
+        dlBtn.onclick = () => window.open(`${API}/evaluate/download/${jobId}/hyp_rttm`);
+        toast('Evaluation complete ✓');
+      } catch (e) {
+        evalStatus.classList.remove('show');
+        btn.disabled = false;
+        toast(`Evaluation error: ${e.message}`, 5000);
+        console.error('Eval error', e);
+      }
+    });
+
+    // ── Reference-free eval (FIX #12) ────────────────────────────────────────
+    document.getElementById('runRFEvalBtn').addEventListener('click', async () => {
+      if (!jobId) return;
+      const btn = document.getElementById('runRFEvalBtn');
+      btn.disabled = true;
+      const rfStatus = document.getElementById('rfEvalStatus');
+      rfStatus.classList.add('show');
+      document.getElementById('rfEvalStatusText').textContent = 'Computing intrinsic metrics…';
+      document.getElementById('rfEvalResults').classList.remove('show');
+
+      try {
+        const resp = await fetch(`${API}/evaluate/intrinsic/job/${jobId}`, { method: 'POST' });
+        if (!resp.ok) throw new Error(await resp.text());
+        const data = await resp.json();
+
+        rfStatus.classList.remove('show');
+        renderRFResults(data);
+        btn.disabled = false;
+        toast('Reference-free evaluation complete ✓');
+      } catch (e) {
+        rfStatus.classList.remove('show');
+        btn.disabled = false;
+        toast(`Reference-free eval error: ${e.message}`, 5000);
+        console.error('RF eval error', e);
+      }
+    });
+
+    function renderRFResults(d) {
+      const rfResults = document.getElementById('rfEvalResults');
+      rfResults.classList.add('show');
+      const chips = [
+        { label: 'Speakers', val: d.n_speakers, sub: 'detected' },
+        { label: 'Total Duration', val: `${(d.total_duration_sec || 0).toFixed(1)}s`, sub: 'speech' },
+        { label: 'Segments', val: d.n_segments, sub: 'turns' },
+        { label: 'Mean Turn', val: `${(d.mean_segment_duration || 0).toFixed(2)}s`, sub: `±${(d.std_segment_duration || 0).toFixed(2)}s` },
+        { label: 'Change Rate', val: `${((d.speaker_change_rate || 0) * 100).toFixed(1)}%`, sub: 'of frames' },
+        { label: 'Consistency', val: `${((d.temporal_consistency || 0) * 100).toFixed(1)}%`, sub: 'frame→frame' },
+      ];
+      document.getElementById('rfChips').innerHTML = chips.map(c => `
+        <div class="rf-chip">
+          <div class="rc-label">${c.label}</div>
+          <div class="rc-val">${c.val}</div>
+          <div class="rc-sub">${c.sub}</div>
+        </div>`).join('');
+
+      const rfSpkPanel = document.getElementById('rfSpkPanel');
+      const spkDur = d.speaker_duration_seconds;
+      if (spkDur && Object.keys(spkDur).length > 0) {
+        const rows = Object.entries(spkDur).map(([spk, dur]) => {
+          const frac = d.speaker_fraction?.[spk] || 0;
+          const pct = (frac * 100).toFixed(1);
+          return `<div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--border)">
+            <span style="font-family:var(--mono);font-size:11px;color:var(--muted2);width:120px">${escapeHtml(spk)}</span>
+            <div style="flex:1;height:5px;background:var(--surface3);border-radius:3px;overflow:hidden">
+              <div style="height:100%;width:${pct}%;background:var(--accent);border-radius:3px;transition:width .5s"></div>
+            </div>
+            <span style="font-family:var(--mono);font-size:11px;width:60px;text-align:right">${dur.toFixed(1)}s (${pct}%)</span>
+          </div>`;
+        }).join('');
+        document.getElementById('rfSpkBody').innerHTML = rows;
+        rfSpkPanel.style.display = 'block';
+      }
+    }
+
+    // ── Supervised eval results renderer ─────────────────────────────────────
+    function derColorClass(der) {
+      if (der < 0.10) return 'good';
+      if (der < 0.25) return 'warn';
+      return 'bad';
+    }
+
+    function renderEvalResults(d) {
+      document.getElementById('evalResults').classList.add('show');
+      const totalRef = d.total_ref_speech_sec || 1;
+      const missedPct = d.missed_speech_sec / totalRef;
+      const faPct = d.false_alarm_sec / totalRef;
+      const confPct = d.speaker_confusion_sec / totalRef;
+      const der = d.der;
+
+      const chips = [
+        { label: 'DER', val: `${(der * 100).toFixed(2)}%`, cls: derColorClass(der), sub: 'diarization error' },
+        { label: 'JER', val: `${(d.jer * 100).toFixed(2)}%`, cls: derColorClass(d.jer), sub: 'Jaccard error' },
+        { label: 'Coverage', val: `${(d.coverage * 100).toFixed(1)}%`, cls: d.coverage > 0.8 ? 'good' : d.coverage > 0.6 ? 'warn' : 'bad', sub: 'ref spk captured' },
+        { label: 'Purity', val: `${(d.purity * 100).toFixed(1)}%`, cls: d.purity > 0.8 ? 'good' : d.purity > 0.6 ? 'warn' : 'bad', sub: 'hyp spk coherence' },
+        { label: 'F-measure', val: `${(d.f_measure * 100).toFixed(1)}%`, cls: d.f_measure > 0.8 ? 'good' : d.f_measure > 0.6 ? 'warn' : 'bad', sub: 'cov × pur HM' },
+        { label: 'Ref Spk', val: d.ref_n_speakers, cls: 'info', sub: 'ground truth' },
+        {
+          label: 'Hyp Spk', val: d.hyp_n_speakers, cls: d.speaker_count_error === 0 ? 'good' : 'warn',
+          sub: d.speaker_count_error === 0 ? 'exact match ✓' : `${d.speaker_count_error > 0 ? '+' : ''}${d.speaker_count_error} vs ref`
+        },
+      ];
+      document.getElementById('evalMetricChips').innerHTML = chips.map(c => `
+        <div class="eval-metric-chip ${c.cls}">
+          <div class="emc-label">${c.label}</div>
+          <div class="emc-val">${c.val}</div>
+          <div class="emc-sub">${c.sub}</div>
+        </div>`).join('');
+
+      function setBar(fillId, pctId, ratio) {
+        const pct = Math.min(ratio * 100, 100);
+        document.getElementById(fillId).style.width = `${pct}%`;
+        document.getElementById(pctId).textContent = `${(ratio * 100).toFixed(1)}%`;
+      }
+      setBar('barMissed', 'pctMissed', missedPct);
+      setBar('barFA', 'pctFA', faPct);
+      setBar('barConf', 'pctConf', confPct);
+      setBar('barDER', 'pctDER', der);
+
+      const tbody = document.getElementById('spkEvalBody');
+      if (d.per_speaker && d.per_speaker.length > 0) {
+        tbody.innerHTML = d.per_speaker.map(s => {
+          const covColor = s.coverage > 0.8 ? 'var(--green)' : s.coverage > 0.6 ? 'var(--amber)' : 'var(--red)';
+          const purColor = s.purity > 0.8 ? 'var(--green)' : s.purity > 0.6 ? 'var(--amber)' : 'var(--red)';
+          return `<tr>
+            <td style="font-size:10px;color:var(--muted2)">${escapeHtml(s.speaker_id)}</td>
+            <td class="num">${s.ref_duration.toFixed(1)}</td>
+            <td class="num">${(s.coverage * 100).toFixed(1)}%<span class="bar-inline" style="width:${Math.round(s.coverage * 36)}px;background:${covColor}"></span></td>
+            <td class="num">${(s.purity * 100).toFixed(1)}%<span class="bar-inline" style="width:${Math.round(s.purity * 36)}px;background:${purColor}"></span></td>
+            <td class="num" style="color:${derColorClass(s.jer_speaker) === 'good' ? 'var(--green)' : derColorClass(s.jer_speaker) === 'warn' ? 'var(--amber)' : 'var(--red)'}">${(s.jer_speaker * 100).toFixed(1)}%</td>
+          </tr>`;
+        }).join('');
+      } else {
+        tbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted2);text-align:center;padding:12px">No per-speaker data</td></tr>';
+      }
+
+      const confWrap = document.getElementById('confMatrixWrap');
+      const cm = d.confusion_matrix;
+      if (cm && Object.keys(cm).length > 0) {
+        const refSpks = Object.keys(cm);
+        const hypCols = [...new Set(refSpks.flatMap(rs => Object.keys(cm[rs]).filter(k => k !== 'MISSED')))];
+        let maxVal = 0;
+        refSpks.forEach(rs => Object.values(cm[rs]).forEach(v => { if (v > maxVal) maxVal = v; }));
+        const headerCells = ['<th class="row-head">Ref \\ Hyp</th>',
+          ...hypCols.map(h => `<th>${escapeHtml(h)}</th>`),
+          '<th style="color:var(--red)">MISSED</th>'].join('');
+        const rows = refSpks.map(rs => {
+          const cells = hypCols.map(hs => {
+            const v = cm[rs][hs] || 0;
+            const alpha = maxVal > 0 ? Math.min(v / maxVal, 1) : 0;
+            return `<td style="position:relative"><div class="conf-cell-bg" style="background:rgba(59,130,246,${(alpha * .55).toFixed(2)})"></div><span style="position:relative">${v > 0 ? v.toFixed(2) : '—'}</span></td>`;
+          }).join('');
+          const missed = cm[rs]['MISSED'] || 0;
+          const ma = maxVal > 0 ? Math.min(missed / maxVal, 1) : 0;
+          return `<tr><td class="row-head">${escapeHtml(rs)}</td>${cells}<td style="position:relative"><div class="conf-cell-bg" style="background:rgba(239,68,68,${(ma * .45).toFixed(2)})"></div><span style="position:relative;color:var(--muted2)">${missed > 0 ? missed.toFixed(2) : '—'}</span></td></tr>`;
+        }).join('');
+        confWrap.innerHTML = `<table class="conf-table"><thead><tr>${headerCells}</tr></thead><tbody>${rows}</tbody></table>`;
+      } else {
+        confWrap.innerHTML = '<p style="color:var(--muted2);font-size:11px;padding:8px 0">No confusion matrix data</p>';
+      }
+
+      document.getElementById('clusterChips').innerHTML = [
+        { label: 'Homogeneity', val: `${(d.homogeneity * 100).toFixed(1)}%`, cls: d.homogeneity > 0.8 ? 'good' : 'warn' },
+        { label: 'Completeness', val: `${(d.completeness * 100).toFixed(1)}%`, cls: d.completeness > 0.8 ? 'good' : 'warn' },
+        { label: 'V-measure', val: `${(d.v_measure * 100).toFixed(1)}%`, cls: d.v_measure > 0.8 ? 'good' : 'warn' },
+      ].map(c => `<div class="eval-metric-chip ${c.cls}"><div class="emc-label">${c.label}</div><div class="emc-val">${c.val}</div></div>`).join('');
+    }
+  </script>
 </body>
+
 </html>

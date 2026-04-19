@@ -1,13 +1,27 @@
+# ── Web framework ────────────────────────────────────────────────────────────
 fastapi==0.111.0
 uvicorn[standard]==0.29.0
 python-multipart==0.0.9
 aiofiles==23.2.1
+
+# ── Numerics & signal processing ─────────────────────────────────────────────
 numpy==1.26.4
 scipy==1.13.0
 scikit-learn==1.4.2
 librosa==0.10.2
 soundfile==0.12.1
+
+# ── Deep-learning / speaker embeddings ───────────────────────────────────────
 torch
 speechbrain
 transformers
 flair
+
+# ── Evaluation framework ─────────────────────────────────────────────────────
+# scipy.optimize.linear_sum_assignment (Hungarian algorithm) is already
+# provided by the scipy pin above — no extra dep needed.
+# The following are optional but recommended for richer evaluation outputs:
+pandas>=2.0.0            # for tabular report export (eval_framework batch mode)
+matplotlib>=3.8.0        # for confusion-matrix heat-map plotting
+seaborn>=0.13.0          # for styled confusion-matrix visualisation
+jiwer>=3.0.0             # Word Error Rate helper (useful alongside DER)

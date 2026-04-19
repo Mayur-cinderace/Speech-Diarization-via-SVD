@@ -24,8 +24,9 @@ SEGMENT EMBEDDING (key fix: SVD must operate on SEGMENTS, not frames)
 
 RANK-ADAPTIVE SVD  (fixed rank selection)
   8.  SVD on segment matrix → meaningful singular values
-  9.  KNN-graph eigengap on cosine similarity matrix → robust speaker count estimate
-  10. Multi-criteria fusion: eigengap + dendrogram acceleration + user hint
+  9.  KNN-graph eigengap on cosine similarity matrix → robust speaker count
+      estimate + silhouette validation gate + coherence pre-check            # >>> SPEAKER COUNT FIX
+  10. Multi-criteria fusion: eigengap (2x weight) + silhouette + user hint   # >>> SPEAKER COUNT FIX
 
 KALMAN FILTERING
   11. Per-speaker Kalman tracker in SVD embedding space
@@ -73,9 +74,10 @@ from scipy.cluster.hierarchy import linkage, fcluster
 from sklearn.cluster import SpectralClustering
 from sklearn.preprocessing import normalize, StandardScaler
 from sklearn.decomposition import PCA
-# >>> MODIFIED: Added AgglomerativeClustering and kneighbors_graph imports
 from sklearn.cluster import AgglomerativeClustering
 from sklearn.neighbors import kneighbors_graph
+# >>> SPEAKER COUNT FIX: Added silhouette_score for cluster validation
+from sklearn.metrics import silhouette_score
 import soundfile as sf
 import librosa
 import librosa.effects
@@ -83,8 +85,6 @@ import librosa.effects
 # >>> ECAPA MODIFICATION: Import SpeechBrain and torch for ECAPA-TDNN embeddings
 import torch
 try:
-    # import os
-    # os.environ["SB_DISABLE_K2"] = "1"
     from speechbrain.inference import EncoderClassifier
     _SPEECHBRAIN_AVAILABLE = True
 except ImportError:
@@ -99,17 +99,12 @@ logger = logging.getLogger(__name__)
 
 
 # >>> ECAPA MODIFICATION: Global singleton for ECAPA-TDNN model.
-# Loaded once at module level to avoid reloading inside loops.
-# Protected by a try/except so the rest of the pipeline continues
-# even if SpeechBrain is missing or the model download fails.
 _ECAPA_CLASSIFIER: Optional[object] = None  # will be EncoderClassifier once loaded
 
 def _get_ecapa_classifier():
     """
     Return the global ECAPA-TDNN EncoderClassifier, loading it on first call.
     Subsequent calls return the already-loaded instance (no re-download).
-
-    >>> ECAPA MODIFICATION
     """
     global _ECAPA_CLASSIFIER
     if _ECAPA_CLASSIFIER is not None:
@@ -161,10 +156,8 @@ class EngineConfig:
     # CMVN
     cmvn_window_sec: float = 3.0
 
-    # >>> MODIFIED: Reduced segment window for better temporal resolution
-    # seg_window_sec was 1.5, now 0.8 to reduce speaker mixing per segment
+    # Segment windows
     seg_window_sec: float = 0.8
-    # >>> MODIFIED: Reduced shift for finer temporal resolution (was 0.375)
     seg_shift_sec: float = 0.2
     seg_min_voiced_ratio: float = 0.20  # Skip segments with <20% voiced frames
 
@@ -173,17 +166,10 @@ class EngineConfig:
     min_speakers: int = 1
     max_speakers: int = 8
 
-    # >>> MODIFIED: Increased process noise for less over-smoothing of transitions
-    # kalman_process_noise was 5e-3
+    # Kalman
     kalman_process_noise: float = 2e-2
-    # >>> MODIFIED: Reduced observation noise to trust observations more
-    # kalman_obs_noise was 1e-1
     kalman_obs_noise: float = 5e-2
-    # >>> MODIFIED: Increased innovation gate so fewer outliers are discarded
-    # kalman_innovation_gate was 15.0
     kalman_innovation_gate: float = 30.0
-
-    # >>> MODIFIED: Added flag to easily disable Kalman smoothing for debugging
     kalman_enabled: bool = True
 
     # Clustering
@@ -198,8 +184,18 @@ class EngineConfig:
     wiener_beta: float = 2.0
     wiener_floor: float = 0.001
 
-    # >>> MODIFIED: KNN graph neighbors for eigengap similarity matrix
+    # KNN graph neighbors for eigengap similarity matrix
     knn_neighbors: int = 10
+
+    # >>> SPEAKER COUNT FIX: Silhouette threshold below which k>1 is rejected.
+    # Any silhouette score below this for k=2 means the data is one cluster.
+    # Range: [-1, 1]. Conservative default of 0.10 rejects weak splits.
+    silhouette_reject_threshold: float = 0.10
+
+    # >>> SPEAKER COUNT FIX: Coherence threshold for single-speaker pre-check.
+    # Mean pairwise cosine similarity above this → treat as single speaker
+    # without running the full eigengap pipeline.
+    single_speaker_coherence_threshold: float = 0.92
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -302,11 +298,6 @@ def _remove_short_segments(mask: np.ndarray, min_len: int) -> np.ndarray:
 def extract_frame_features(y: np.ndarray, cfg: EngineConfig) -> Tuple[np.ndarray, np.ndarray]:
     """
     Extract MFCC+Δ+ΔΔ frame features, spectral features, and pitch track.
-
-    >>> MODIFIED: Added delta-delta (2nd-order MFCC derivatives) and spectral
-    features (centroid, bandwidth, rolloff). These are computed at frame level
-    and will be aggregated into segment embeddings later.
-
     Used ONLY when ECAPA-TDNN is unavailable (fallback path).
     Returns: feats [feat_dim × T], pitch_track [T]
     """
@@ -319,10 +310,8 @@ def extract_frame_features(y: np.ndarray, cfg: EngineConfig) -> Tuple[np.ndarray
         fmin=cfg.fmin, fmax=cfg.fmax
     )  # [n_mfcc × T]
     delta1 = librosa.feature.delta(mfcc, order=1)
-    # >>> MODIFIED: Added delta-delta (2nd order derivative) for better temporal dynamics
     delta2 = librosa.feature.delta(mfcc, order=2)
 
-    # >>> MODIFIED: Added spectral features for richer speaker characterisation
     spec_centroid = librosa.feature.spectral_centroid(
         y=y, sr=cfg.sample_rate, n_fft=cfg.n_fft, hop_length=cfg.hop_length
     )
@@ -402,7 +391,6 @@ def apply_cmvn(feats: np.ndarray, cfg: EngineConfig) -> np.ndarray:
 
 # ══════════════════════════════════════════════════════════════════════════════
 # STEP 5a – Segment-Level ECAPA-TDNN Embeddings  [PRIMARY PATH]
-# >>> ECAPA MODIFICATION: Replaces MFCC-based extract_segment_embeddings()
 # ══════════════════════════════════════════════════════════════════════════════
 
 def extract_segment_embeddings_ecapa(
@@ -413,38 +401,16 @@ def extract_segment_embeddings_ecapa(
     """
     Compute segment-level speaker embeddings using ECAPA-TDNN.
 
-    >>> ECAPA MODIFICATION
-    This replaces the MFCC+pitch segment embedding function with deep speaker
-    embeddings from SpeechBrain's ECAPA-TDNN model trained on VoxCeleb.
-    ECAPA-TDNN produces 192-dim speaker-discriminative embeddings that
-    significantly outperform hand-crafted MFCC features for diarization.
-
-    Segmentation logic is IDENTICAL to the original:
-      - window  = cfg.seg_window_sec  (0.8 s)
-      - shift   = cfg.seg_shift_sec   (0.2 s)
-      - skip segments with < cfg.seg_min_voiced_ratio voiced frames
-
-    Waveform segments are converted to torch tensors and passed through
-    classifier.encode_batch(), which returns L2-normalised 192-dim vectors.
-
-    Inputs:
-      y_raw    : raw waveform [T_samples], float32, 16 kHz, range [-1, 1]
-      vad_mask : bool array [T_frames] at hop_length resolution
-      cfg      : EngineConfig
-
     Returns:
       E           : float32 ndarray [N_segments × embedding_dim]
       seg_centers : int ndarray [N_segments] — frame-index centre of each segment
     """
-    # >>> ECAPA MODIFICATION: Retrieve global ECAPA model singleton
     classifier = _get_ecapa_classifier()
     if classifier is None:
-        # Fallback handled by caller (run_pipeline)
         raise RuntimeError("ECAPA-TDNN model not available")
 
     sr = cfg.sample_rate
 
-    # Convert window/shift from seconds → samples and frames
     win_samples = int(cfg.seg_window_sec * sr)
     shift_samples = int(cfg.seg_shift_sec * sr)
     shift_samples = max(1, shift_samples)
@@ -459,17 +425,14 @@ def extract_segment_embeddings_ecapa(
     embeddings: List[np.ndarray] = []
     seg_centers: List[int] = []
 
-    # >>> ECAPA MODIFICATION: Iterate over the same sliding windows as v3 original
     sample_start = 0
     frame_start = 0
     while sample_start + win_samples <= T_samples:
         sample_end = sample_start + win_samples
         frame_end = frame_start + win_frames
 
-        # --- VAD gate: skip segments with too little speech ---
         vad_seg = vad_mask[frame_start:min(frame_end, T_frames)]
         if len(vad_seg) < win_frames:
-            # Pad with True (assume speech) if VAD mask is shorter
             vad_seg = np.concatenate(
                 [vad_seg, np.ones(win_frames - len(vad_seg), dtype=bool)]
             )
@@ -479,18 +442,12 @@ def extract_segment_embeddings_ecapa(
             frame_start += shift_frames
             continue
 
-        # --- Extract waveform chunk ---
-        wav_chunk = y_raw[sample_start:sample_end]  # [win_samples]
+        wav_chunk = y_raw[sample_start:sample_end]
+        wav_tensor = torch.tensor(wav_chunk, dtype=torch.float32).unsqueeze(0)
 
-        # --- Convert to torch tensor: [1 × win_samples] (batch of 1) ---
-        # >>> ECAPA MODIFICATION: encode_batch expects (batch, time) float32 tensor
-        wav_tensor = torch.tensor(wav_chunk, dtype=torch.float32).unsqueeze(0)  # [1, T]
-
-        # --- Run ECAPA-TDNN inference ---
-        # >>> ECAPA MODIFICATION: encode_batch returns [batch, 1, emb_dim]; squeeze to [emb_dim]
         with torch.no_grad():
-            emb_tensor = classifier.encode_batch(wav_tensor)  # [1, 1, 192]
-        emb = emb_tensor.squeeze().cpu().numpy()  # [192]
+            emb_tensor = classifier.encode_batch(wav_tensor)
+        emb = emb_tensor.squeeze().cpu().numpy()
 
         embeddings.append(emb.astype(np.float32))
         seg_centers.append(frame_start + win_frames // 2)
@@ -498,7 +455,6 @@ def extract_segment_embeddings_ecapa(
         sample_start += shift_samples
         frame_start += shift_frames
 
-    # Fallback: if no valid segments found, use whole signal
     if len(embeddings) == 0:
         logger.warning("ECAPA: no valid segments found — embedding entire signal as one segment")
         wav_tensor = torch.tensor(y_raw, dtype=torch.float32).unsqueeze(0)
@@ -508,7 +464,7 @@ def extract_segment_embeddings_ecapa(
         embeddings = [emb.astype(np.float32)]
         seg_centers = [T_frames // 2]
 
-    E = np.array(embeddings, dtype=np.float32)  # [N_seg × 192]
+    E = np.array(embeddings, dtype=np.float32)
     logger.info(
         f"ECAPA segment embeddings: {E.shape[0]} segments × {E.shape[1]}-dim "
         f"(window={cfg.seg_window_sec}s, shift={cfg.seg_shift_sec}s)"
@@ -517,7 +473,7 @@ def extract_segment_embeddings_ecapa(
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# STEP 5b – Segment-Level MFCC Embeddings  [FALLBACK PATH — unchanged from v3]
+# STEP 5b – Segment-Level MFCC Embeddings  [FALLBACK PATH]
 # ══════════════════════════════════════════════════════════════════════════════
 
 def extract_segment_embeddings(
@@ -528,13 +484,8 @@ def extract_segment_embeddings(
     cfg: EngineConfig
 ) -> Tuple[np.ndarray, np.ndarray]:
     """
-    Compute segment-level speaker embeddings by aggregating frame statistics
-    over sliding windows.  [MFCC fallback — used when ECAPA is unavailable]
-
-    Each segment embedding contains:
-      - Energy-weighted mean of MFCC+Δ+ΔΔ+spectral features
-      - Energy-weighted standard deviation of all above
-      - Pitch statistics (median F0, std F0, voiced fraction)
+    Compute segment-level speaker embeddings by aggregating frame statistics.
+    [MFCC fallback — used when ECAPA is unavailable]
 
     Returns: embeddings [N_seg × D_emb], seg_centers [N_seg] (frame indices)
     """
@@ -607,12 +558,87 @@ def extract_segment_embeddings(
 # STEP 6 – Rank-Adaptive SVD with Spectral Eigengap Speaker Detection
 # ══════════════════════════════════════════════════════════════════════════════
 
+def _check_single_speaker_coherence(E_norm: np.ndarray, threshold: float) -> bool:
+    """
+    >>> SPEAKER COUNT FIX
+    Fast pre-check: if all segment embeddings are very similar to each other
+    (mean pairwise cosine similarity above threshold), return True to short-circuit
+    the full eigengap pipeline and immediately declare 1 speaker.
+
+    This catches the common case of a monologue before any spectral computation.
+    Mean cosine similarity is O(N²) but N is typically <500 segments so it's fast.
+    """
+    if E_norm.shape[0] < 2:
+        return True
+    # Cosine similarity matrix via dot product on L2-normalised vectors
+    S = E_norm @ E_norm.T          # [N × N], diagonal = 1.0
+    N = S.shape[0]
+    # Extract upper triangle (exclude diagonal)
+    upper = S[np.triu_indices(N, k=1)]
+    mean_sim = float(upper.mean())
+    logger.info(f"Coherence pre-check: mean pairwise cosine similarity = {mean_sim:.4f} "
+                f"(threshold={threshold})")
+    return mean_sim >= threshold
+
+
+def _silhouette_validate_k(E_norm: np.ndarray, k: int, cfg: EngineConfig) -> int:
+    """
+    >>> SPEAKER COUNT FIX
+    Validate a proposed k > 1 using silhouette score.  If the silhouette score
+    for k clusters is below cfg.silhouette_reject_threshold, the data does not
+    support k separate clusters and we return 1 instead.
+
+    Also tries k-1 as a tiebreaker when k > 2: if silhouette(k-1) > silhouette(k),
+    prefers the smaller count (Occam's razor for speakers).
+
+    Returns: validated k (possibly reduced to 1 or k-1).
+    """
+    N = E_norm.shape[0]
+    if N < 4 or k < 2:
+        return k
+
+    def _score(n_clusters: int) -> float:
+        if n_clusters < 2 or n_clusters >= N:
+            return -1.0
+        try:
+            agg = AgglomerativeClustering(
+                n_clusters=n_clusters, metric='cosine', linkage='average'
+            )
+            labels = agg.fit_predict(E_norm)
+            if len(np.unique(labels)) < 2:
+                return -1.0
+            return float(silhouette_score(E_norm, labels, metric='cosine'))
+        except Exception:
+            return -1.0
+
+    score_k = _score(k)
+    logger.info(f"Silhouette validation: k={k} → score={score_k:.4f} "
+                f"(reject threshold={cfg.silhouette_reject_threshold})")
+
+    # If silhouette is too low, the split is not meaningful
+    if score_k < cfg.silhouette_reject_threshold:
+        logger.info(f"  → Silhouette below threshold — rejecting k={k}, returning k=1")
+        return 1
+
+    # For k > 2, check if k-1 is better (prefer fewer speakers)
+    if k > 2:
+        score_km1 = _score(k - 1)
+        logger.info(f"  Silhouette k-1={k-1} → score={score_km1:.4f}")
+        if score_km1 > score_k:
+            logger.info(f"  → k-1 scores better, preferring k={k-1}")
+            return k - 1
+
+    return k
+
+
 def estimate_n_speakers_eigengap(E_norm: np.ndarray, cfg: EngineConfig) -> int:
     """
-    Estimate number of speakers using the SPECTRAL EIGENGAP heuristic.
+    Estimate number of speakers using the SPECTRAL EIGENGAP heuristic on a
+    KNN-graph normalised Laplacian.
 
-    >>> MODIFIED: Replaced dense cosine similarity matrix (E_norm @ E_norm.T)
-    with a sparse KNN-graph similarity matrix.
+    For k speakers the normalised Laplacian has k eigenvalues near 0; the gap
+    between eigenvalue[k] and eigenvalue[k+1] is the largest.  The weighted
+    gap (penalising higher k slightly) selects the speaker count.
     """
     N = E_norm.shape[0]
     if N < 2:
@@ -654,9 +680,9 @@ def estimate_n_speakers_eigengap(E_norm: np.ndarray, cfg: EngineConfig) -> int:
     if len(gaps) == 0:
         return 1
 
-    weighted_gaps = gaps.copy()
+    # Slight penalty for higher k (prefer fewer speakers when gaps are similar)
     penalty = np.array([1.0 / (1 + 0.1 * i) for i in range(len(gaps))])
-    weighted_gaps *= penalty
+    weighted_gaps = gaps * penalty
 
     k_eigengap = int(np.argmax(weighted_gaps)) + 1
     k_eigengap = max(cfg.min_speakers, min(cfg.max_speakers, k_eigengap))
@@ -669,7 +695,18 @@ def estimate_n_speakers_eigengap(E_norm: np.ndarray, cfg: EngineConfig) -> int:
 
 def estimate_n_speakers_dendrogram(E_norm: np.ndarray, cfg: EngineConfig) -> int:
     """
-    Estimate number of speakers from Ward linkage dendrogram acceleration.
+    Estimate number of speakers from Ward linkage dendrogram.
+
+    >>> SPEAKER COUNT FIX — rewritten heuristic
+    The original acceleration-based approach was unreliable for the single-speaker
+    case because any set of points has a "last big merge" that can be
+    misidentified as an inter-cluster gap.
+
+    New approach: compare consecutive merge heights to the GLOBAL height scale.
+    A significant inter-cluster gap is one where the height jump exceeds
+    `gap_ratio_threshold × max_height`.  Count how many such jumps exist
+    from the top of the dendrogram downwards → that many real clusters.
+    If no significant gap is found, return 1.
     """
     N = E_norm.shape[0]
     if N < 2:
@@ -678,32 +715,42 @@ def estimate_n_speakers_dendrogram(E_norm: np.ndarray, cfg: EngineConfig) -> int
     try:
         Z = linkage(E_norm, method='ward')
         heights = Z[:, 2]
-        sorted_h = np.sort(heights)
+        sorted_h = np.sort(heights)   # ascending: last entry = final merge
 
-        if len(sorted_h) < 4:
+        if len(sorted_h) < 2:
             return min(N, 2)
 
-        accel = np.diff(sorted_h, 2)
-        cutoff = max(0, int(len(accel) * 0.60))
-        accel_late = np.abs(accel[cutoff:])
+        max_h = sorted_h[-1]
+        if max_h < 1e-10:
+            return 1
 
-        if len(accel_late) == 0:
-            return 2
+        # Gaps between consecutive merge heights, normalised by max height
+        gaps = np.diff(sorted_h)           # len = N-2
+        norm_gaps = gaps / max_h           # in [0, 1]
 
-        best_idx = np.argmax(accel_late) + cutoff
-        if best_idx + 2 < len(sorted_h):
-            cut_height = (sorted_h[best_idx + 1] + sorted_h[best_idx + 2]) / 2.0
-        else:
-            cut_height = sorted_h[-1] * 0.8
+        # >>> SPEAKER COUNT FIX: Use a relative threshold rather than acceleration.
+        # A gap that is >= gap_ratio_threshold of the full height range indicates
+        # a real cluster boundary.  We scan from the TOP (largest heights = last
+        # merges = inter-cluster joins) downwards.
+        gap_ratio_threshold = 0.25         # conservative: gap must be ≥25% of max height
 
-        labels = fcluster(Z, t=cut_height, criterion='distance')
-        k_dendro = len(np.unique(labels))
+        # Only look at the top portion of merges (last 50%) to avoid noise from
+        # within-cluster micro-merges at the bottom
+        top_start = max(0, int(len(norm_gaps) * 0.50))
+        top_gaps = norm_gaps[top_start:]   # only upper half of dendrogram
+
+        # Count significant gaps from the top
+        sig = top_gaps >= gap_ratio_threshold
+        k_dendro = int(sig.sum()) + 1      # each sig gap separates one more cluster
+
         k_dendro = max(cfg.min_speakers, min(cfg.max_speakers, k_dendro))
-        logger.info(f"Dendrogram speaker estimate: {k_dendro} (cut_height={cut_height:.4f})")
+        logger.info(f"Dendrogram speaker estimate (gap_ratio={gap_ratio_threshold}): {k_dendro} "
+                    f"(sig_gaps={sig.sum()}, max_h={max_h:.4f})")
         return k_dendro
+
     except Exception as e:
         logger.warning(f"Dendrogram estimation failed: {e}")
-        return 2
+        return 1   # >>> SPEAKER COUNT FIX: default to 1, not 2
 
 
 def rank_adaptive_svd_and_estimate(
@@ -715,24 +762,32 @@ def rank_adaptive_svd_and_estimate(
     Main speaker estimation function combining:
       1. StandardScaler normalisation of segment embeddings
       2. SVD for dimensionality reduction to speaker subspace
-      3. KNN-graph eigengap heuristic for speaker count
-      4. Dendrogram acceleration for second opinion
-      5. Fusion with user hint (if provided)
+      3. Coherence pre-check for fast single-speaker detection      # >>> SPEAKER COUNT FIX
+      4. KNN-graph eigengap heuristic for speaker count
+      5. Dendrogram heuristic (secondary, now with ratio-based gaps) # >>> SPEAKER COUNT FIX
+      6. Silhouette validation to reject spurious multi-speaker splits # >>> SPEAKER COUNT FIX
+      7. Eigengap-weighted fusion                                    # >>> SPEAKER COUNT FIX
 
-    >>> ECAPA MODIFICATION: StandardScaler + L2 normalisation are explicitly
-    preserved here and applied to ECAPA embeddings before SVD, as required.
-    ECAPA-TDNN outputs are already L2-normalised by SpeechBrain, but we
-    re-normalise after StandardScaler to ensure consistency.
+    >>> SPEAKER COUNT FIX — fusion change
+    The original median([eigengap, dendrogram]) is broken because
+    median([1, 2]) = 1.5 → round → 2, losing the eigengap's correct answer.
 
-    Returns: E_proj [N × k], n_speakers, singular_values
+    New fusion strategy:
+      a) If coherence pre-check says 1 speaker: return 1 immediately.
+      b) eigengap gets 2× votes; dendrogram gets 1× vote.
+         This means for [1, 1, 2] → median = 1 (correct).
+         For [2, 2, 2] → 2, for [2, 2, 3] → 2, for [3, 3, 2] → 3.
+      c) Silhouette validates the fused result: if score < threshold → 1.
+      d) User hint (if given) replaces the estimate entirely.
+
+    Returns: E_proj [N × k], n_speakers, singular_values, k_eigengap, k_dendro
     """
     N, D = E.shape
 
     if N < 2:
-        return E, 1, np.array([1.0])
+        return E, 1, np.array([1.0]), 1, 1
 
-    # >>> ECAPA MODIFICATION: StandardScaler applied here — required for SVD compatibility
-    # even though ECAPA embeddings are already L2-normalised at extraction time.
+    # StandardScaler applied here — required for SVD compatibility
     scaler = StandardScaler()
     E_std = scaler.fit_transform(E)
 
@@ -743,23 +798,40 @@ def rank_adaptive_svd_and_estimate(
     n_proj = min(cfg.svd_n_proj_dims, N - 1, len(s))
     E_proj = U[:, :n_proj] * s[:n_proj]
 
-    # >>> ECAPA MODIFICATION: L2 normalisation applied after SVD projection
-    # — required before eigengap and clustering (cosine distance operations)
+    # L2 normalisation after SVD projection — required for cosine distance operations
     E_proj_norm = normalize(E_proj, norm='l2')
 
+    # >>> SPEAKER COUNT FIX: Fast coherence pre-check before expensive eigengap
+    if _check_single_speaker_coherence(E_proj_norm, cfg.single_speaker_coherence_threshold):
+        logger.info("Coherence pre-check: single speaker confirmed — skipping eigengap")
+        return E_proj_norm, 1, s, 1, 1
+
+    # Eigengap estimate (theoretically grounded — primary signal)
     k_eigengap = estimate_n_speakers_eigengap(E_proj_norm, cfg)
+
+    # Dendrogram estimate (secondary, used to break ties)
     k_dendro = estimate_n_speakers_dendrogram(E_proj_norm, cfg)
 
-    estimates = [k_eigengap, k_dendro]
-    if user_hint is not None and 1 <= user_hint <= cfg.max_speakers:
-        estimates.append(user_hint)
-        logger.info(f"User hint: {user_hint} speakers")
+    # >>> SPEAKER COUNT FIX: Eigengap-weighted fusion
+    # eigengap gets 2 votes, dendrogram gets 1 vote.
+    # median([k_eigengap, k_eigengap, k_dendro]) avoids the 1.5-rounding bug.
+    estimates = [k_eigengap, k_eigengap, k_dendro]
+    k_fused = int(np.round(np.median(estimates)))
+    logger.info(f"Speaker count fusion: eigengap={k_eigengap} (×2), dendrogram={k_dendro} "
+                f"→ fused={k_fused}")
 
-    k_final = int(np.round(np.median(estimates)))
-    k_final = max(cfg.min_speakers, min(cfg.max_speakers, k_final))
+    # >>> SPEAKER COUNT FIX: User hint overrides the estimate entirely when provided.
+    # (Previously mixed into the median which could still be overridden back.)
+    if user_hint is not None and cfg.min_speakers <= user_hint <= cfg.max_speakers:
+        logger.info(f"User hint {user_hint} overrides auto-estimate {k_fused}")
+        k_fused = user_hint
+    else:
+        # >>> SPEAKER COUNT FIX: Silhouette validation — rejects weak multi-speaker splits
+        k_fused = _silhouette_validate_k(E_proj_norm, k_fused, cfg)
 
-    logger.info(f"Speaker count estimates: eigengap={k_eigengap}, dendrogram={k_dendro} → FINAL={k_final}")
-    return E_proj_norm, k_final, s
+    k_final = max(cfg.min_speakers, min(cfg.max_speakers, k_fused))
+    logger.info(f"FINAL speaker count: {k_final}")
+    return E_proj_norm, k_final, s, k_eigengap, k_dendro
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -1109,7 +1181,6 @@ class DiarizationResult:
     vad_speech_ratio: float = 0.0
     eigengap_estimate: int = 0
     dendrogram_estimate: int = 0
-    # >>> ECAPA MODIFICATION: Track which embedding backend was used
     embedding_backend: str = "unknown"
 
 
@@ -1147,15 +1218,11 @@ def run_pipeline(
     step(f"   → {speech_ratio*100:.1f}% voiced frames")
 
     # ── 3–4. Frame features + CMVN  (only needed for MFCC fallback) ───────
-    # >>> ECAPA MODIFICATION: Frame features and CMVN are computed lazily —
-    # only if ECAPA fails and we need to fall back to the MFCC path.
-    # This avoids the overhead of pyin / CMVN when ECAPA succeeds.
     _feats_cmvn = None
     _pitch_track = None
     _rms = None
 
     def _ensure_mfcc_features():
-        """Compute MFCC features on demand (fallback only)."""
         nonlocal _feats_cmvn, _pitch_track, _rms
         if _feats_cmvn is not None:
             return
@@ -1172,18 +1239,12 @@ def run_pipeline(
                                hop_length=cfg.hop_length)[0]
 
     # ── 6. Segment embeddings ─────────────────────────────────────────────
-    # >>> ECAPA MODIFICATION: Primary path uses ECAPA-TDNN.
-    # If it fails (model unavailable, GPU OOM, etc.) we fall back to the
-    # original MFCC embedding path so the rest of the pipeline is unaffected.
     embedding_backend = "ecapa"
     try:
         step("▶ [5/12] Computing ECAPA-TDNN segment embeddings (0.8s window)")
-        E, seg_centers = extract_segment_embeddings_ecapa(   # >>> ECAPA MODIFICATION
-            y_raw, vad_mask, cfg
-        )
+        E, seg_centers = extract_segment_embeddings_ecapa(y_raw, vad_mask, cfg)
         step(f"   → {len(E)} segments × {E.shape[1]}-dim ECAPA embeddings")
     except Exception as ecapa_err:
-        # >>> ECAPA MODIFICATION: Graceful fallback to MFCC embeddings
         logger.warning(
             f"ECAPA embedding failed ({ecapa_err}). "
             "Falling back to MFCC+pitch segment embeddings."
@@ -1196,17 +1257,15 @@ def run_pipeline(
         )
         step(f"   → {len(E)} segments × {E.shape[1]}-dim MFCC embeddings (fallback)")
 
-    T = len(rms)  # total frames (used for label propagation)
+    T = len(rms)
 
     # ── 7. SVD + Speaker Count ────────────────────────────────────────────
-    # SVD pipeline is UNCHANGED — operates on whichever embeddings we have.
-    # >>> ECAPA MODIFICATION: StandardScaler + L2 norm are applied inside
-    # rank_adaptive_svd_and_estimate() — no change needed here.
-    step("▶ [6/12] Rank-adaptive SVD + KNN-graph eigengap speaker detection")
-    E_proj, n_speakers, singular_values = rank_adaptive_svd_and_estimate(
+    step("▶ [6/12] Rank-adaptive SVD + speaker count estimation")
+    E_proj, n_speakers, singular_values, k_eigengap, k_dendro = rank_adaptive_svd_and_estimate(
         E, cfg, user_hint=user_speaker_hint
     )
-    step(f"   → Detected {n_speakers} speaker(s)")
+    step(f"   → Detected {n_speakers} speaker(s) "
+         f"(eigengap={k_eigengap}, dendrogram={k_dendro})")
 
     # ── 8. Initial clustering ─────────────────────────────────────────────
     step("▶ [7/12] Cosine agglomerative clustering on SVD subspace")
@@ -1246,9 +1305,11 @@ def run_pipeline(
         n_speakers=n_speakers,
         total_duration_sec=round(total_dur, 2),
         speakers=speakers,
-        singular_values=[round(float(s), 5) for s in singular_values[:10]],
+        singular_values=[round(float(sv), 5) for sv in singular_values[:10]],
         processing_time_sec=elapsed,
         pipeline_log=log,
         vad_speech_ratio=round(float(speech_ratio), 3),
-        embedding_backend=embedding_backend,   # >>> ECAPA MODIFICATION
+        eigengap_estimate=k_eigengap,
+        dendrogram_estimate=k_dendro,
+        embedding_backend=embedding_backend,
     )
