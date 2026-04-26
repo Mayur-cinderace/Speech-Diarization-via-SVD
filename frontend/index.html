@@ -1638,6 +1638,61 @@
       margin-top: 1px;
       font-family: var(--mono);
     }
+
+    /* ── Transcript ─────────────────────────────────────────────────────── */
+    .transcript-section {
+      margin: 32px auto;
+      max-width: 860px;
+    }
+
+    .transcript-box {
+      background: var(--surface);
+      border: 1px solid var(--border2);
+      border-radius: var(--r);
+      padding: 20px 24px;
+      max-height: 420px;
+      overflow-y: auto;
+      font-family: var(--mono);
+      font-size: 13px;
+      line-height: 1.8;
+    }
+
+    .transcript-box::-webkit-scrollbar { width: 4px; }
+    .transcript-box::-webkit-scrollbar-track { background: transparent; }
+    .transcript-box::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+    .transcript-turn {
+      display: flex;
+      gap: 12px;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--border);
+      align-items: baseline;
+    }
+    .transcript-turn:last-child { border-bottom: none; }
+
+    .tr-speaker {
+      min-width: 100px;
+      font-weight: 600;
+      font-size: 12px;
+      letter-spacing: .03em;
+      flex-shrink: 0;
+    }
+
+    .tr-time {
+      color: var(--muted2);
+      font-size: 11px;
+      min-width: 120px;
+      flex-shrink: 0;
+    }
+
+    .transcript-empty {
+      color: var(--muted2);
+      font-size: 12px;
+      font-style: italic;
+      text-align: center;
+      padding: 16px 0;
+    }
+
   </style>
 </head>
 
@@ -1673,16 +1728,16 @@
 
     <!-- Pipeline strip -->
     <div class="pipeline" id="pipelineStrip">
-      <div class="pipe-step" data-i="0"><span class="p-label">VAD</span>Activity</div>
-      <div class="pipe-step" data-i="1"><span class="p-label">MFCC</span>+Pitch</div>
-      <div class="pipe-step" data-i="2"><span class="p-label">CMVN</span>Norm</div>
+      <div class="pipe-step" data-i="0"><span class="p-label">DENOISE</span>Spectral</div>
+      <div class="pipe-step" data-i="1"><span class="p-label">VAD</span>Activity</div>
+      <div class="pipe-step" data-i="2"><span class="p-label">MFCC</span>+Pitch</div>
       <div class="pipe-step" data-i="3"><span class="p-label">SEG</span>Embed</div>
       <div class="pipe-step" data-i="4"><span class="p-label">SVD</span>Subspace</div>
       <div class="pipe-step" data-i="5"><span class="p-label">EIGENGAP</span>Count</div>
       <div class="pipe-step" data-i="6"><span class="p-label">KALMAN</span>Smooth</div>
-      <div class="pipe-step" data-i="7"><span class="p-label">WARD</span>Cluster</div>
+      <div class="pipe-step" data-i="7"><span class="p-label">CLUSTER</span>Ward</div>
       <div class="pipe-step" data-i="8"><span class="p-label">NMF</span>Wiener</div>
-      <div class="pipe-step" data-i="9"><span class="p-label">EXPORT</span>WAV/MP3</div>
+      <div class="pipe-step" data-i="9"><span class="p-label">TRANSCRIPT</span>Dialogue</div>
     </div>
 
     <!-- Upload -->
@@ -1749,6 +1804,12 @@
           <div class="toggle-track"></div>
           <div class="toggle-thumb"></div>
         </label>
+        <span class="ctrl-label" style="margin-left:8px">Denoise</span>
+        <label class="toggle">
+          <input type="checkbox" id="noiseToggle" checked>
+          <div class="toggle-track"></div>
+          <div class="toggle-thumb"></div>
+        </label>
       </div>
     </div>
 
@@ -1797,6 +1858,22 @@
         <h2>Separated Speakers</h2>
       </div>
       <div class="speakers-grid" id="speakersGrid"></div>
+    </div>
+
+    <!-- Transcript -->
+    <div class="transcript-section" id="transcriptSection" style="display:none">
+      <div class="sec-head">
+        <h2>Speaker Transcript</h2>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span id="noiseChip" style="display:none;font-size:10px;padding:3px 10px;border-radius:20px;background:rgba(16,185,129,0.15);color:var(--green);border:1px solid rgba(16,185,129,0.3)">✓ Denoised</span>
+          <a id="dlTranscriptTxt" class="act-btn" style="display:none;font-size:11px" download>↓ TXT</a>
+          <a id="dlTranscriptSrt" class="act-btn" style="display:none;font-size:11px" download>↓ SRT</a>
+          <a id="dlTranscriptRttm" class="act-btn" style="display:none;font-size:11px" download>↓ RTTM</a>
+        </div>
+      </div>
+      <div class="transcript-box" id="transcriptBox">
+        <div class="transcript-empty">No transcript available.</div>
+      </div>
     </div>
 
     <!-- Evaluation -->
@@ -2208,6 +2285,9 @@
       timelineSection.style.display = 'none';
       speakersSection.style.display = 'none';
       speakersGrid.innerHTML = '';
+      document.getElementById('transcriptSection').style.display = 'none';
+      document.getElementById('transcriptBox').innerHTML = '<div class="transcript-empty">No transcript available.</div>';
+      document.getElementById('noiseChip').style.display = 'none';
       evalSection.style.display = 'none';
 
       // FIX #17: full eval state reset
@@ -2245,6 +2325,7 @@
       fd.append('speaker_hint', document.getElementById('speakerHint').value);
       // FIX #1: send kalman_enabled from toggle
       fd.append('kalman_enabled', document.getElementById('kalmanToggle').checked ? 'true' : 'false');
+      fd.append('noise_reduction', document.getElementById('noiseToggle').checked ? 'true' : 'false');
 
       processBtn.disabled = true;
       setStatus('queued', 'Uploading audio…', 'QUEUED', false);
@@ -2361,6 +2442,11 @@
           <div class="c-label">Speech</div>
           <div class="c-val">${(data.vad_speech_ratio * 100).toFixed(0)}%</div>
         </div>` : ''}
+        ${data.noise_reduction_applied ? `
+        <div class="chip" style="border-color:rgba(16,185,129,0.3);background:rgba(16,185,129,0.08)">
+          <div class="c-label" style="color:var(--green)">Denoised</div>
+          <div class="c-val" style="color:var(--green);font-size:16px">✓</div>
+        </div>` : ''}
         ${data.eigengap_estimate != null ? `
         <div class="chip amber">
           <div class="c-label">Eigengap est.</div>
@@ -2388,6 +2474,7 @@
 
       renderTimeline(data);
       renderSpeakerCards(data);
+      renderTranscript(data);
     }
 
     function renderSVDBars(svs, nSpk) {
@@ -2545,6 +2632,57 @@
         setTimeout(() => drawMiniWave(`mwv${i}`, colorVar), 80 + i * 60);
       });
       speakersSection.style.display = 'block';
+    }
+
+    // ── Transcript rendering ──────────────────────────────────────────────────
+    const SPK_COL_NAMES = ['#3b82f6','#8b5cf6','#10b981','#f59e0b','#ef4444','#06b6d4','#84cc16','#fb923c'];
+
+    function renderTranscript(data) {
+      const section = document.getElementById('transcriptSection');
+      const box = document.getElementById('transcriptBox');
+      const noiseChip = document.getElementById('noiseChip');
+      const dlTxt  = document.getElementById('dlTranscriptTxt');
+      const dlSrt  = document.getElementById('dlTranscriptSrt');
+      const dlRttm = document.getElementById('dlTranscriptRttm');
+
+      // Show noise badge
+      if (data.noise_reduction_applied) {
+        noiseChip.style.display = 'inline-block';
+      }
+
+      // Download links
+      if (jobId) {
+        const base = `${API}/download/${jobId}/transcript`;
+        dlTxt.href  = base + '/txt';  dlTxt.style.display  = 'inline-flex';
+        dlSrt.href  = base + '/srt';  dlSrt.style.display  = 'inline-flex';
+        dlRttm.href = base + '/rttm'; dlRttm.style.display = 'inline-flex';
+      }
+
+      const transcript = data.transcript;
+      if (!transcript || !transcript.turns || transcript.turns.length === 0) {
+        box.innerHTML = '<div class="transcript-empty">No transcript generated.</div>';
+        section.style.display = 'block';
+        return;
+      }
+
+      box.innerHTML = transcript.turns.map(t => {
+        const spkIdx = t.speaker_id;
+        const color = SPK_COL_NAMES[spkIdx % SPK_COL_NAMES.length];
+        const start = _fmtTime(t.start_sec);
+        const end   = _fmtTime(t.end_sec);
+        return `<div class="transcript-turn">
+          <span class="tr-speaker" style="color:${color}">${escapeHtml(t.speaker_label)}</span>
+          <span class="tr-time">${start} – ${end}</span>
+        </div>`;
+      }).join('');
+
+      section.style.display = 'block';
+    }
+
+    function _fmtTime(sec) {
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
     }
 
     function drawMiniWave(id, color) {

@@ -82,6 +82,21 @@ import soundfile as sf
 import librosa
 import librosa.effects
 
+# Optional integrations — imported lazily so the engine still works without them
+try:
+    from noise_reduction import denoise_audio, NoiseConfig
+    _NOISE_REDUCTION_AVAILABLE = True
+except ImportError:
+    _NOISE_REDUCTION_AVAILABLE = False
+    logger_pre = logging.getLogger(__name__)
+    logger_pre.warning("noise_reduction.py not found — noise reduction will be skipped")
+
+try:
+    from transcript_formatter import transcript_from_labels, TranscriptConfig
+    _TRANSCRIPT_AVAILABLE = True
+except ImportError:
+    _TRANSCRIPT_AVAILABLE = False
+
 # >>> ECAPA MODIFICATION: Import SpeechBrain and torch for ECAPA-TDNN embeddings
 import torch
 try:
@@ -203,18 +218,35 @@ class EngineConfig:
 # ══════════════════════════════════════════════════════════════════════════════
 
 def load_and_preprocess_audio(path: str, cfg: EngineConfig) -> Tuple[np.ndarray, np.ndarray]:
-    """Load, normalise, and apply pre-emphasis."""
+    # 🔥 FIX: convert unsupported formats (like .webm) to wav first
+    if path.endswith(".webm"):
+        wav_path = path.replace(".webm", ".wav")
+        
+        import subprocess
+        subprocess.run([
+            "ffmpeg", "-y",
+            "-i", path,
+            "-ac", "1",
+            "-ar", str(cfg.sample_rate),
+            wav_path
+        ], check=True)
+
+        path = wav_path  # 👈 switch to converted file
+
+    # Now safe
     y, sr = librosa.load(path, sr=cfg.sample_rate, mono=True)
+
     y = y.astype(np.float64)
-    y -= y.mean()                       # DC removal
+    y -= y.mean()
     peak = np.abs(y).max()
     if peak > 1e-8:
         y /= peak
+
     y_raw = y.astype(np.float32)
 
     # Pre-emphasis
     y_proc = np.append(y[0], y[1:] - cfg.pre_emphasis * y[:-1])
-    logger.info(f"Loaded: {len(y)/cfg.sample_rate:.2f}s @ {cfg.sample_rate}Hz")
+
     return y_raw, y_proc.astype(np.float32)
 
 
@@ -1182,6 +1214,9 @@ class DiarizationResult:
     eigengap_estimate: int = 0
     dendrogram_estimate: int = 0
     embedding_backend: str = "unknown"
+    # ── NEW ─────────────────────────────────────────────────────────────────
+    noise_reduction_applied: bool = False
+    transcript: Optional[Dict] = None   # keys: turns, text, rttm, srt, n_turns
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -1193,7 +1228,10 @@ def run_pipeline(
     out_dir: str,
     job_id: str,
     cfg: Optional[EngineConfig] = None,
-    user_speaker_hint: Optional[int] = None
+    user_speaker_hint: Optional[int] = None,
+    enable_noise_reduction: bool = True,
+    noise_cfg: Optional["NoiseConfig"] = None,
+    speaker_names: Optional[Dict[int, str]] = None,
 ) -> DiarizationResult:
 
     if cfg is None:
@@ -1201,10 +1239,34 @@ def run_pipeline(
 
     t0 = time.time()
     log = []
+    noise_reduction_applied = False
 
     def step(msg: str):
         logger.info(msg)
         log.append(msg)
+
+    # ── 0. Noise Reduction (NEW) ──────────────────────────────────────────
+    if enable_noise_reduction and _NOISE_REDUCTION_AVAILABLE:
+        step("▶ [0/12] Noise reduction (energy-gate + spectral subtraction)")
+        try:
+            _nr_cfg = noise_cfg or NoiseConfig(sample_rate=cfg.sample_rate)
+            import librosa as _librosa
+            y_noisy, _sr = _librosa.load(audio_path, sr=cfg.sample_rate, mono=True)
+            y_noisy = y_noisy.astype("float32")
+            y_denoised = denoise_audio(y_noisy, sample_rate=cfg.sample_rate, cfg=_nr_cfg)
+            # Save denoised to a temp file and use that as the audio source
+            import soundfile as _sf
+            from pathlib import Path as _Path
+            _nr_path = str(_Path(out_dir).parent / f"{job_id}_denoised.wav")
+            _Path(out_dir).mkdir(parents=True, exist_ok=True)
+            _sf.write(_nr_path, y_denoised, cfg.sample_rate, subtype="PCM_16")
+            audio_path = _nr_path
+            noise_reduction_applied = True
+            step("   → Noise reduction complete; using denoised audio for diarization")
+        except Exception as _nr_err:
+            step(f"   ⚠ Noise reduction failed ({_nr_err}); continuing with original audio")
+    elif enable_noise_reduction and not _NOISE_REDUCTION_AVAILABLE:
+        step("   ⚠ [0/12] noise_reduction.py not available — skipping")
 
     # ── 1. Load ────────────────────────────────────────────────────────────
     step("▶ [1/12] Loading & pre-processing audio")
@@ -1294,6 +1356,31 @@ def run_pipeline(
     step("▶ [12/12] Exporting WAV + MP3")
     speakers = export_speaker_audio(waves, out_dir, cfg, job_id)
 
+    # ── Transcript (NEW) ──────────────────────────────────────────────────
+    transcript = None
+    if _TRANSCRIPT_AVAILABLE:
+        try:
+            step("▶ [+] Building speaker-labelled transcript")
+            transcript = transcript_from_labels(
+                labels_frame,
+                sample_rate=cfg.sample_rate,
+                hop_length=cfg.hop_length,
+                speaker_names=speaker_names,
+                timestamp_format="ms",
+                include_timestamps=True,
+            )
+            step(f"   → {transcript['n_turns']} turns detected")
+            # Save transcript files alongside audio
+            from pathlib import Path as _Path
+            _out = _Path(out_dir)
+            _out.mkdir(parents=True, exist_ok=True)
+            (_out / f"{job_id}_transcript.txt").write_text(transcript["text"], encoding="utf-8")
+            (_out / f"{job_id}_transcript.srt").write_text(transcript["srt"],  encoding="utf-8")
+            (_out / f"{job_id}_transcript.rttm").write_text(transcript["rttm"], encoding="utf-8")
+            step("   → Saved transcript.txt / .srt / .rttm")
+        except Exception as _tr_err:
+            step(f"   ⚠ Transcript generation failed ({_tr_err})")
+
     elapsed = round(time.time() - t0, 2)
     step(
         f"✓ Pipeline complete in {elapsed}s — {n_speakers} speaker(s) detected "
@@ -1312,4 +1399,6 @@ def run_pipeline(
         eigengap_estimate=k_eigengap,
         dendrogram_estimate=k_dendro,
         embedding_backend=embedding_backend,
+        noise_reduction_applied=noise_reduction_applied,
+        transcript=transcript,
     )

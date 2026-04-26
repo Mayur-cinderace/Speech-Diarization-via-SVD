@@ -72,6 +72,7 @@ def process_job(
     max_speakers: int,
     user_hint: int,
     kalman_enabled: bool,
+    enable_noise_reduction: bool = True,
 ):
     jobs[job_id]["status"] = "processing"
     try:
@@ -83,6 +84,7 @@ def process_job(
             job_id=job_id,
             cfg=cfg,
             user_speaker_hint=hint,
+            enable_noise_reduction=enable_noise_reduction,
         )
         jobs[job_id].update({
             "status": "done",
@@ -96,6 +98,8 @@ def process_job(
             "eigengap_estimate": result.eigengap_estimate,
             "dendrogram_estimate": result.dendrogram_estimate,
             "embedding_backend": result.embedding_backend,
+            "noise_reduction_applied": result.noise_reduction_applied,
+            "transcript": result.transcript,
         })
     except Exception as e:
         logger.exception(f"Job {job_id} failed")
@@ -115,6 +119,7 @@ async def upload_audio(
     max_speakers: int = Form(default=8),
     speaker_hint: int = Form(default=0),
     kalman_enabled: bool = Form(default=True),
+    noise_reduction: bool = Form(default=True),
 ):
     allowed_exts = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".webm", ".opus"}
     ext = Path(file.filename).suffix.lower()
@@ -130,11 +135,20 @@ async def upload_audio(
 
     jobs[job_id] = {"status": "queued", "filename": file.filename}
     background_tasks.add_task(
-        process_job, job_id, str(save_path), max_speakers, speaker_hint, kalman_enabled
+        process_job, job_id, str(save_path), max_speakers, speaker_hint,
+        kalman_enabled, noise_reduction,
     )
 
-    logger.info(f"Job {job_id} queued for {file.filename} (hint={speaker_hint}, kalman={kalman_enabled})")
-    return {"job_id": job_id, "status": "queued", "kalman_enabled": kalman_enabled}
+    logger.info(
+        f"Job {job_id} queued for {file.filename} "
+        f"(hint={speaker_hint}, kalman={kalman_enabled}, noise_reduction={noise_reduction})"
+    )
+    return {
+        "job_id": job_id,
+        "status": "queued",
+        "kalman_enabled": kalman_enabled,
+        "noise_reduction": noise_reduction,
+    }
 
 
 @app.get("/status/{job_id}")
@@ -162,8 +176,81 @@ async def download_speaker(job_id: str, speaker_num: int, fmt: str):
     return FileResponse(str(file_path), media_type=media_type, filename=file_path.name)
 
 
+@app.get("/download/{job_id}/transcript/{fmt}")
+async def download_transcript(job_id: str, fmt: str):
+    """Download the transcript in txt, srt, or rttm format."""
+    if fmt not in ("txt", "srt", "rttm"):
+        raise HTTPException(400, "Format must be txt, srt, or rttm")
+    file_path = OUTPUT_DIR / job_id / f"{job_id}_transcript.{fmt}"
+    if not file_path.exists():
+        raise HTTPException(404, f"Transcript .{fmt} not found — job may still be processing or transcript generation failed")
+    media_types = {"txt": "text/plain", "srt": "text/plain", "rttm": "text/plain"}
+    return FileResponse(str(file_path), media_type=media_types[fmt], filename=file_path.name)
+
+
 RTTM_DIR = BASE_DIR / "rttms"
 RTTM_DIR.mkdir(parents=True, exist_ok=True)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Standalone noise-reduction endpoint
+# ══════════════════════════════════════════════════════════════════════════════
+
+@app.post("/denoise")
+async def denoise_endpoint(
+    file: UploadFile = File(...),
+    energy_percentile: float = Form(default=20.0,
+        description="RMS percentile below which frames are treated as noise (5–40)"),
+    alpha: float = Form(default=2.0,
+        description="Spectral subtraction over-subtraction factor (1–4)"),
+    beta: float = Form(default=1.5,
+        description="Spectral subtraction order: 1=magnitude, 2=power"),
+):
+    """
+    Standalone noise-reduction service.
+
+    Upload any audio file; receive a denoised WAV back immediately (synchronous).
+    Does NOT run diarization — pure noise reduction only.
+    """
+    try:
+        from noise_reduction import denoise_audio, NoiseConfig
+    except ImportError:
+        raise HTTPException(500, "noise_reduction module not available")
+
+    allowed_exts = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".webm", ".opus"}
+    ext = Path(file.filename).suffix.lower()
+    if ext not in allowed_exts:
+        raise HTTPException(400, f"Unsupported file type: {ext}")
+
+    nr_id = uuid.uuid4().hex[:10]
+    raw_path = UPLOAD_DIR / f"nr_{nr_id}{ext}"
+    out_path = OUTPUT_DIR / f"nr_{nr_id}_denoised.wav"
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    async with aiofiles.open(raw_path, "wb") as f:
+        await f.write(await file.read())
+
+    try:
+        import librosa
+        import soundfile as sf
+        y, sr = librosa.load(str(raw_path), sr=16_000, mono=True)
+        cfg_nr = NoiseConfig(
+            sample_rate=sr,
+            energy_percentile=float(energy_percentile),
+            ss_alpha=float(alpha),
+            ss_beta=float(beta),
+        )
+        y_clean = denoise_audio(y, sample_rate=sr, cfg=cfg_nr)
+        sf.write(str(out_path), y_clean, sr, subtype="PCM_16")
+    except Exception as e:
+        logger.exception("Noise reduction failed")
+        raise HTTPException(500, f"Noise reduction error: {e}")
+
+    return FileResponse(
+        str(out_path),
+        media_type="audio/wav",
+        filename=f"{Path(file.filename).stem}_denoised.wav",
+    )
 
 
 # ══════════════════════════════════════════════════════════════════════════════
